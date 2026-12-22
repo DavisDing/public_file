@@ -1,0 +1,25 @@
+#!name = 签到自动助手（后台）
+#!desc = B站、IT之家、百度网盘、阿里云盘的后台签到。需要开启 MITM 获取登录态，不包含点赞、弹幕、答题或额外领奖。
+#!author = Loon local project
+#!date = 2026-12-22
+#!system = iOS,iPadOS,macOS,tvOS
+#!loon_version = 3.5.1(983)
+#!type = normal
+
+[Script]
+# 仅在登录态采集所需的请求上执行，避免匹配整个域名。
+request if ${url} ~= /^https:\/\/api\.bilibili\.com\/x\/web-interface\/nav(?:\?|$)/ then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/bilibili.js", "capture") with tag="B站登录态获取"
+request if ${url} ~= /^https:\/\/napi\.ithome\.com\/api\/usersign\/getsigninfo/ then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/ithome.js", "capture") with tag="IT之家登录态获取"
+request if ${url} ~= /^https:\/\/pan\.baidu\.com\/(?:api\/user\/getinfo|rest\/2\.0\/xpan\/nas|rest\/2\.0\/membership\/user)/ then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/baidupan.js", "capture") with tag="百度网盘登录态获取"
+response if ${url} ~= /^https:\/\/auth\.(?:alipan|aliyundrive)\.com\/v2\/account\/token/ then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/aliyundrive.js", "capture") with requires_body=true, tag="阿里云盘授权获取"
+
+# 每天错开执行；结果以通知和官方记录为准。
+cron "0 8 * * *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/bilibili.js", "home") with tag="B站主站每日登录", timeout=60
+cron "2 8 * * *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/bilibili.js", "live") with tag="B站直播签到", timeout=60
+cron "4 8 * * *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/bilibili.js", "vip") with tag="B站大会员特权领取", timeout=60
+cron "6 8 * * *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/ithome.js", "signin") with tag="IT之家签到", timeout=60
+cron "8 8 * * *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/baidupan.js", "signin") with tag="百度网盘会员成长值及积分签到", timeout=60
+cron "10 8 * * *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/aliyundrive.js", "signin") with tag="阿里云盘签到", timeout=60
+
+[Mitm]
+hostname = api.bilibili.com, napi.ithome.com, pan.baidu.com, auth.alipan.com, auth.aliyundrive.com
