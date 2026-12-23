@@ -1,11 +1,11 @@
 # Loon 后台自动签到
 
-本目录是真实的 Loon 后台签到脚本，不是“提醒你打开 App”。职责拆成两个可独立启停的插件：
+本目录是真实的 Loon 后台签到脚本，不是“提醒你打开 App”。一个插件 `SignInAuto.plugin` 同时承载两类规则，用插件内的一个开关分开：
 
-- `SignInCookie.plugin`：**登录态采集插件**，激活四条 MITM 请求/响应规则，对应四个 `cookie-*.js`。首次使用或授权失效时启用，采集完成后直接停用，之后无需保留 MITM。
-- `SignInAuto.plugin`：**后台签到插件**，只有六条每日 Cron 规则，对应四个签到 JS（`bilibili.js`、`ithome.js`、`baidupan.js`、`aliyundrive.js`）。不拦截网页，不要求 MITM，独立读取本机已保存的登录态。
+- 六条每日 Cron 签到任务（对应 `bilibili.js`、`ithome.js`、`baidupan.js`、`aliyundrive.js`）——始终启用，不拦截网页、不依赖 MITM。
+- 四条 MITM 登录态采集规则（对应四个 `cookie-*.js`）——受插件内的「采集登录态」开关控制，首次使用或授权失效时打开，采集完成后关闭。
 
-需要 Loon 3.5.1 (983)+。仅在采集登录态期间需要开启 MITM 并信任证书；日常定时签到无需 MITM。
+需要 Loon 3.5.1 (983)+。仅采集登录态期间需要 MITM 和证书；日常签到无需 MITM（采集开关关闭后，签到照常运行）。
 
 ## 范围和边界
 
@@ -22,18 +22,17 @@
 
 ## 安装和首次采集
 
-1. 将本目录四个签到 JS、四个 `cookie-*.js`、`SignInAuto.plugin` 和 `SignInCookie.plugin` 原样上传到 GitHub 仓库 `DavisDing/public_file` 的 `main` 分支，路径为 `Loon/Sign_In/auto/`。如果仓库、分支或目录不同，要同步替换两个插件内的 URL。
+1. 将本目录四个签到 JS、四个 `cookie-*.js` 和 `SignInAuto.plugin` 原样上传到 GitHub 仓库 `DavisDing/public_file` 的 `main` 分支，路径为 `Loon/Sign_In/auto/`。如果仓库、分支或目录不同，要同步替换插件内的 URL。
 2. 先停用旧签到订阅和旧插件中会执行点赞、弹幕、答题或额外领奖的任务，避免重复或越界执行。旧提醒助手 [SignInHelper.conf](../SignInHelper.conf) 不需要留作后台任务。不要用它替换整份 Loon 配置。
-3. 在 Loon 中先安装 `SignInCookie.plugin` 和 `SignInAuto.plugin`。确认采集插件允许 `api.bilibili.com`、`napi.ithome.com`、`pan.baidu.com`、`auth.alipan.com`、`auth.aliyundrive.com` 的 MITM，并信任 Loon 的证书。不开启 MITM 时采集插件收不到登录态；签到插件本身不依赖 MITM。
+3. 在 Loon 中安装 `SignInAuto.plugin`。插件内置一个「采集登录态」开关（默认关闭），以及 `api.bilibili.com`、`napi.ithome.com`、`pan.baidu.com`、`auth.alipan.com`、`auth.aliyundrive.com` 的 MITM 声明；首次采集前请确认已信任 Loon 的证书。
 
-两个插件地址：
+插件地址：
 
 ```text
 https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/SignInAuto.plugin
-https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/SignInCookie.plugin
 ```
 
-上传后先确认两个插件和八个 JS 的 Raw 地址都可读（HTTP 200），再导入 Loon。
+上传后先确认插件和八个 JS 的 Raw 地址都可读（HTTP 200），再导入 Loon。
 
 ## 首次获取登录态
 
@@ -46,16 +45,16 @@ https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/S
 | 百度网盘 | `BDUSS` | 在已登录的浏览器打开 `https://pan.baidu.com/` 及会员/成长值页面，等待“登录态已保存”通知 |
 | 阿里云盘 | `refresh_token` | 在已登录的阿里云盘 App 触发一次登录授权，等待“授权已保存”通知 |
 
-通知未出现时，先确认 `SignInCookie.plugin` 已启用、MITM 已开启、证书已信任，再重新打开对应官方页面。采集规则只匹配用于确认登录身份的少量 URL。若已有其它插件占用相同请求脚本，需要自行调整启用顺序。授权过期后临时重新启用采集插件，重复上面的获取步骤，保存的新值会覆盖旧值。
+通知未出现时，先确认插件内的「采集登录态」开关已打开、MITM 已开启、证书已信任，再重新打开对应官方页面。采集规则只匹配用于确认登录身份的少量 URL。若已有其它插件占用相同请求脚本，需要自行调整启用顺序。授权过期后重新打开「采集登录态」开关，重复上面的获取步骤，保存的新值会覆盖旧值。
 
-### 采集完成后：停用采集，只保留签到
+### 采集完成后：关闭采集开关，只留签到
 
-1. 收到四个“已保存”通知（或在 Loon 中确认任务手动运行能读到登录态）后，**停用或移除 `SignInCookie.plugin`**。
-2. 不再需要采集时，可关闭上述五个域名的 MITM，并取消或关闭证书记录在本机的对应信任（仅当没有其它规则使用）。`SignInAuto.plugin` 不需要这些 MITM 主机，仍会照常运行。
-3. 在 Loon 中手动运行 `SignInAuto.plugin` 的六条任务各一次。主站任务会先查状态；直播、会员券、IT之家、百度和阿里任务会显示各自的核对结果。统一以通知明细和官方客户端记录为准，不以“点按成功”作为验收。
-4. 以后只需要保持 `SignInAuto.plugin` 启用。若某个平台授权失效，临时重新启用 `SignInCookie.plugin` 和对应 MITM，按上表刷新登录态，再停用采集插件即可。
+1. 收到四个“已保存”通知（或在 Loon 中确认任务手动运行能读到登录态）后，把插件里的「采集登录态」开关**关掉**即可。
+2. 关闭开关后，四条采集规则不再拦截网页，签到 cron 照常运行。插件声明的五个 MITM 域名仍会保留在配置里（基本无感）；如需彻底关闭这些域名的 MITM，可在 MITM 设置里手动去掉，或改用之前拆成两个插件的方案。
+3. 在 Loon 中手动运行六条签到任务各一次。主站任务会先查状态；直播、会员券、IT之家、百度和阿里任务会显示各自的核对结果。统一以通知明细和官方客户端记录为准，不以“点按成功”作为验收。
+4. 以后保持插件启用即可。若某个平台授权失效，重新打开「采集登录态」开关，按上表刷新登录态，再关闭开关。
 
-与旧版单插件相比，`loon.signin.bili.cookie`、`senku_ithome_userHash`、`loon.signin.baidu.cookie`、`loon.signin.ali.refreshToken` 这四个存储键没有变化。如果旧插件已采集过，可直接替换为拆分后的文件，无需重新采集；如果旧单插件仍安装在 Loon 中，请移除它，避免它继续携带采集规则或重复定时任务。
+`loon.signin.bili.cookie`、`senku_ithome_userHash`、`loon.signin.baidu.cookie`、`loon.signin.ali.refreshToken` 这四个存储键没有变化。如果之前已采集过，可直接替换为现在的文件，无需重新采集。
 
 ## 定时规则
 
@@ -83,7 +82,7 @@ https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/S
 
 ## 验证范围和已知风险
 
-当前仅完成离线验证：`Tests/signin-auto.test.js` 使用脱敏夹具模拟 Loon 的 `$httpClient`、`$persistentStore` 和通知回调，覆盖成功、已签、重复运行、登录失效、网络异常、坏响应、字段缺失、额外动作保护、敏感值不进通知，以及“采集脚本不发起网络请求、签到脚本不含请求/响应采集逻辑、两个插件的职责隔离”。没有向真实服务发送账号请求。
+当前仅完成离线验证：`Tests/signin-auto.test.js` 使用脱敏夹具模拟 Loon 的 `$httpClient`、`$persistentStore` 和通知回调，覆盖成功、已签、重复运行、登录失效、网络异常、坏响应、字段缺失、额外动作保护、敏感值不进通知，以及“采集脚本不发起网络请求、签到脚本不含请求/响应采集逻辑、采集规则受开关控制、签到任务不受开关影响”。没有向真实服务发送账号请求。
 
 | 环境 | 结果 |
 | --- | --- |
@@ -96,8 +95,8 @@ IT之家与百度网盘使用的不是面向第三方开发者的稳定公开 AP
 
 ## 停用
 
-- 仅停止登录态采集：停用或移除 `SignInCookie.plugin`，签到任务不受影响。
-- 停止全部后台签到：停用或移除 `SignInAuto.plugin`。两者都不会自动回退旧订阅，也不会自动清除已经写入的登录态；需要清理时，在 Loon 的脚本数据管理中处理本脚本的持久化存储，具体入口以客户端版本为准。停用后仍应在官方 App 核对当天记录。
+- 仅停止登录态采集：关闭插件内的「采集登录态」开关，签到任务不受影响。
+- 停止全部后台签到：停用或移除 `SignInAuto.plugin`。插件不会自动回退旧订阅，也不会自动清除已经写入的登录态；需要清理时，在 Loon 的脚本数据管理中处理本脚本的持久化存储，具体入口以客户端版本为准。停用后仍应在官方 App 核对当天记录。
 
 ## 参考
 
