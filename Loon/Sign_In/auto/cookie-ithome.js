@@ -12,6 +12,10 @@
   }
 
   function notify(subtitle, message) {
+    try {
+      const body = message ? String(message) : '';
+      console.log('[IT之家登录态] ' + subtitle + (body ? '\n   ' + body.split('\n').join('\n   ') : ''));
+    } catch { /* 日志失败不影响 */ }
     try { $notification.post('IT之家登录态', subtitle, message); } catch { /* 通知失败不影响放行 */ }
   }
 

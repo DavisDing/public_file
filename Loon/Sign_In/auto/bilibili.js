@@ -16,6 +16,10 @@
   }
 
   function notify(subtitle, message, title = 'B站签到') {
+    try {
+      const body = message ? String(message) : '';
+      console.log('[' + title + '] ' + subtitle + (body ? '\n   ' + body.split('\n').join('\n   ') : ''));
+    } catch { /* 日志失败不影响 */ }
     try { $notification.post(title, subtitle, message); } catch { /* 通知失败不影响结束 */ }
   }
 
@@ -150,7 +154,6 @@
       return notify('登录奖励未确认', '已访问主站，但每日登录奖励仍未确认。', title);
     }
     if (after.kind === 'auth') return notify('登录状态失效', '请打开 B站 App 重新登录，刷新本机登录态。', title);
-    notify('登录奖励未确认', '已访问主站，但每日登录奖励仍未确认。', title);
   }
 
   async function live() {
