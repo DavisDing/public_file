@@ -1,7 +1,10 @@
+// 版本：2026.12.23.4
+// 修改时间：2026-12-23 16:32 +08:00
 // Loon Request（仅用于登录态采集，可随 SignInCookie.plugin 一起停用）。
 (function () {
   'use strict';
   const COOKIE_KEY = 'loon.signin.bili.cookie';
+  const CAPTURED_KEY = 'loon.signin.capturedAt.bilibili';
   const OLD_COOKIE_KEY = 'chavy_cookie_bilibili';
   const OLD_HEADER_KEY = 'lkBilibiliPrivilegeReceiveRequestHeaders';
   const COOKIE_NAMES = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid', 'buvid3', 'buvid4'];
@@ -68,6 +71,7 @@
       notify('登录态保存失败', '请检查 Loon 的持久化存储权限后重试。');
       return;
     }
+    write(CAPTURED_KEY, Date.now());
     if (previous !== next) {
       notify('登录态已保存', '仅保存必要的登录 Cookie，可以关闭页面并停用采集插件。');
     }

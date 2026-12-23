@@ -1,7 +1,10 @@
+// 版本：2026.12.23.4
+// 修改时间：2026-12-23 16:32 +08:00
 // Loon Response（仅用于登录态采集，可随 SignInCookie.plugin 一起停用）。
 (function () {
   'use strict';
   const REFRESH_KEY = 'loon.signin.ali.refreshToken';
+  const CAPTURED_KEY = 'loon.signin.capturedAt.ali';
   const OLD_REFRESH_KEY = 'lkAliYunPanRefreshTokenKey';
 
   function read(key) {
@@ -37,6 +40,7 @@
       notify('授权保存失败', '请检查 Loon 的持久化存储权限后重试。');
       return;
     }
+    write(CAPTURED_KEY, Date.now());
     if (previous !== token) {
       notify('授权已保存', '可以关闭登录页面并停用采集插件。');
     }

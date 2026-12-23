@@ -1,4 +1,6 @@
-// Loon Cron。真实后台签到，读取本机已采集的登录 Cookie；不采集凭据。
+// 版本：2026.12.23.4
+// 修改时间：2026-12-23 16:32 +08:00
+// Loon Cron。B站主站每日登录与大会员特权领取，读取本机已采集的登录 Cookie；不采集凭据。
 (function () {
   'use strict';
 
@@ -156,31 +158,6 @@
     if (after.kind === 'auth') return notify('登录状态失效', '请打开 B站 App 重新登录，刷新本机登录态。', title);
   }
 
-  async function live() {
-    const title = 'B站直播签到';
-    const cookie = requireCookie(false, title);
-    if (!cookie) return;
-    const res = await httpRequest('GET',
-      'https://api.live.bilibili.com/xlive/web-ucenter/v1/sign/DoSign',
-      apiHeaders(cookie, 'https://live.bilibili.com/'));
-    if (res.error) return notify('网络异常，结果未确认', '直播签到请求没有收到响应。', title);
-    if (!okResponse(res)) return notify('请求失败，结果未确认', '直播签到返回 HTTP ' + res.status + '。', title);
-    const parsed = parseJSON(res.body);
-    if (!parsed.ok) return notify('响应异常，结果未确认', '直播签到响应不是有效 JSON。', title);
-    const payload = parsed.value;
-    const code = codeNumber(payload && payload.code);
-    if (code === 0) {
-      const data = payload.data || {};
-      const days = Number.isSafeInteger(data.hadSignDays) && Number.isSafeInteger(data.allDays)
-        ? '本月累计 ' + data.hadSignDays + '/' + data.allDays + ' 次。' : '';
-      return notify('直播签到成功', days || '直播签到接口已返回成功。', title);
-    }
-    if (code === 1011040) return notify('今日已签到', '直播签到无需重复执行。', title);
-    if (code === -101) return notify('登录状态失效', '请打开 B站 App 重新登录，刷新本机登录态。', title);
-    const suffix = code == null ? '' : '，状态码 ' + code;
-    notify('未确认', '直播签到结果未确认' + suffix + '。', title);
-  }
-
   async function privilegeSnapshot(cookie) {
     const res = await httpRequest('GET',
       'https://api.bilibili.com/x/vip/privilege/my',
@@ -291,7 +268,6 @@
 
   async function main() {
     if (MODE === 'home') return home();
-    if (MODE === 'live') return live();
     if (MODE === 'vip') return vip();
     notify('未指定有效任务', '请通过 SignInAuto.plugin 内的定时任务运行。', 'B站签到');
   }

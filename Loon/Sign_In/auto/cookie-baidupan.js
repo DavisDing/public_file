@@ -1,7 +1,10 @@
+// 版本：2026.12.23.4
+// 修改时间：2026-12-23 16:32 +08:00
 // Loon Request（仅用于登录态采集，可随 SignInCookie.plugin 一起停用）。
 (function () {
   'use strict';
   const COOKIE_KEY = 'loon.signin.baidu.cookie';
+  const CAPTURED_KEY = 'loon.signin.capturedAt.baidu';
 
   function read(key) {
     try { return $persistentStore.read(key) || ''; } catch { return ''; }
@@ -53,6 +56,7 @@
       notify('登录态保存失败', '请检查 Loon 的持久化存储权限后重试。');
       return;
     }
+    write(CAPTURED_KEY, Date.now());
     if (previous !== cookie) {
       notify('登录态已保存', '仅保存必要的 BDUSS，可以关闭页面并停用采集插件。');
     }
