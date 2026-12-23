@@ -1,4 +1,4 @@
-// Loon Cron / Request。百度网盘会员成长值与网盘 PC 积分签到，不含答题、补签或任务中心。
+// Loon Cron。百度网盘会员成长值与网盘 PC 积分签到，不含答题、补签或任务中心；不采集凭据。
 (function () {
   'use strict';
 
@@ -14,20 +14,12 @@
     try { return $persistentStore.read(key) || ''; } catch { return ''; }
   }
 
-  function write(key, value) {
-    try { return $persistentStore.write(String(value), key); } catch { return false; }
-  }
-
   function notify(subtitle, message, title = '百度网盘签到') {
     try { $notification.post(title, subtitle, message); } catch { /* 通知失败不影响结束 */ }
   }
 
   function done() {
-    try {
-      // HTTP 请求/响应脚本必须返回空对象放行；无参 $done() 只用于 Cron。
-      if (MODE === 'capture') $done({});
-      else $done();
-    } catch { /* Loon 释放任务 */ }
+    try { $done(); } catch { /* Loon 释放任务 */ }
   }
 
   function wait(ms) {
@@ -63,45 +55,6 @@
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'string' && /^-?\d{1,12}$/.test(value.trim())) return Number(value.trim());
     return null;
-  }
-
-  function getHeader(headers, wanted) {
-    if (!headers || typeof headers !== 'object') return '';
-    for (const name of Object.keys(headers)) {
-      if (name.toLowerCase() !== wanted.toLowerCase()) continue;
-      const value = headers[name];
-      if (Array.isArray(value)) return value.join('; ');
-      return value == null ? '' : String(value);
-    }
-    return '';
-  }
-
-  function cookieBDUSS(raw) {
-    if (typeof raw !== 'string') return '';
-    for (const part of raw.split(';')) {
-      const separator = part.indexOf('=');
-      if (separator <= 0) continue;
-      if (part.slice(0, separator).trim() !== 'BDUSS') continue;
-      return part.slice(separator + 1).trim();
-    }
-    return '';
-  }
-
-  function capture() {
-    const request = typeof $request !== 'undefined' && $request ? $request : null;
-    const cookie = cookieBDUSS(request ? getHeader(request.headers, 'Cookie') : '');
-    if (!cookie) {
-      notify('登录态获取失败', '请求中没有找到 BDUSS。请确认已登录百度网盘并开启 MITM 后重试。', '百度网盘登录态');
-      return;
-    }
-    const previous = read(COOKIE_KEY);
-    if (!write(COOKIE_KEY, cookie)) {
-      notify('登录态保存失败', '请检查 Loon 的持久化存储权限后重试。', '百度网盘登录态');
-      return;
-    }
-    if (previous !== cookie) {
-      notify('登录态已保存', '仅保存必要的 BDUSS，可以关闭页面。', '百度网盘登录态');
-    }
   }
 
   function growthHeaders(cookie) {
@@ -255,7 +208,7 @@
     const title = '百度网盘签到';
     const cookie = read(COOKIE_KEY).trim();
     if (!cookie) {
-      return notify('缺少登录态', '请在 Loon 中开启本插件的 MITM 并打开已登录的百度网盘 App 或网页，然后再运行。', title);
+      return notify('缺少登录态', '请先启用登录态采集插件，打开已登录的百度网盘网页并确认“登录态已保存”，然后再运行。', title);
     }
 
     const growth = await growthSignin(cookie);
@@ -270,9 +223,8 @@
   }
 
   async function main() {
-    if (MODE === 'capture') return capture();
     if (MODE === 'signin') return signin();
-    notify('未指定有效任务', '请通过订阅内的定时任务或登录态获取规则运行。', '百度网盘签到');
+    notify('未指定有效任务', '请通过 SignInAuto.plugin 内的定时任务运行。', '百度网盘签到');
   }
 
   main().catch(() => {

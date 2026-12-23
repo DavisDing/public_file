@@ -1,11 +1,9 @@
-// Loon Cron / Request。真实后台签到，仅在 Loon 本机保存必要的登录 Cookie。
+// Loon Cron。真实后台签到，读取本机已采集的登录 Cookie；不采集凭据。
 (function () {
   'use strict';
 
   const MODE = typeof $argument === 'string' ? $argument.trim() : '';
   const COOKIE_KEY = 'loon.signin.bili.cookie';
-  const OLD_COOKIE_KEY = 'chavy_cookie_bilibili';
-  const OLD_HEADER_KEY = 'lkBilibiliPrivilegeReceiveRequestHeaders';
   const COOKIE_NAMES = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid', 'buvid3', 'buvid4'];
   const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   const PRIVILEGES = [
@@ -17,20 +15,12 @@
     try { return $persistentStore.read(key) || ''; } catch { return ''; }
   }
 
-  function write(key, value) {
-    try { return $persistentStore.write(String(value), key); } catch { return false; }
-  }
-
   function notify(subtitle, message, title = 'B站签到') {
     try { $notification.post(title, subtitle, message); } catch { /* 通知失败不影响结束 */ }
   }
 
   function done() {
-    try {
-      // HTTP 请求/响应脚本必须返回空对象放行；无参 $done() 只用于 Cron。
-      if (MODE === 'capture') $done({});
-      else $done();
-    } catch { /* Loon 在脚本结束后释放任务 */ }
+    try { $done(); } catch { /* Loon 在脚本结束后释放任务 */ }
   }
 
   function wait(ms) {
@@ -75,17 +65,6 @@
     return null;
   }
 
-  function getHeader(headers, wanted) {
-    if (!headers || typeof headers !== 'object') return '';
-    for (const name of Object.keys(headers)) {
-      if (name.toLowerCase() !== wanted.toLowerCase()) continue;
-      const value = headers[name];
-      if (Array.isArray(value)) return value.join('; ');
-      return value == null ? '' : String(value);
-    }
-    return '';
-  }
-
   function normalizeCookie(raw) {
     const result = Object.create(null);
     if (typeof raw !== 'string') return result;
@@ -103,23 +82,8 @@
     return COOKIE_NAMES.filter(name => cookie[name]).map(name => name + '=' + cookie[name]).join('; ');
   }
 
-  function rawStoredCookie() {
-    const current = read(COOKIE_KEY);
-    if (current) return current;
-    const legacy = read(OLD_COOKIE_KEY);
-    if (legacy) return legacy;
-    const headerJson = read(OLD_HEADER_KEY);
-    if (headerJson) {
-      try {
-        const oldHeader = JSON.parse(headerJson);
-        return getHeader(oldHeader, 'Cookie');
-      } catch { /* 旧数据损坏时按未授权处理 */ }
-    }
-    return '';
-  }
-
   function loadCookie() {
-    return normalizeCookie(rawStoredCookie());
+    return normalizeCookie(read(COOKIE_KEY));
   }
 
   function apiHeaders(cookie, referer, accept = 'application/json, text/plain, */*') {
@@ -134,28 +98,10 @@
   function requireCookie(needCsrf, title) {
     const cookie = loadCookie();
     if (!cookie.SESSDATA || (needCsrf && !cookie.bili_jct)) {
-      notify('缺少登录态', '请先在 Loon 中开启本插件的 MITM 并打开 B站 App 或网页登录，然后再运行。', title);
+      notify('缺少登录态', '请先启用登录态采集插件，打开 B站网页登录并确认“登录态已保存”，然后再运行。', title);
       return null;
     }
     return cookie;
-  }
-
-  function capture() {
-    const request = typeof $request !== 'undefined' && $request ? $request : null;
-    const cookie = normalizeCookie(request ? getHeader(request.headers, 'Cookie') : '');
-    if (!cookie.SESSDATA || !cookie.bili_jct) {
-      notify('登录态获取失败', '请求中没有找到必要的 B站登录 Cookie。请确认已登录并开启 MITM 后重试。', 'B站登录态');
-      return;
-    }
-    const previous = serializeCookie(loadCookie());
-    const next = serializeCookie(cookie);
-    if (!write(COOKIE_KEY, next)) {
-      notify('登录态保存失败', '请检查 Loon 的持久化存储权限后重试。', 'B站登录态');
-      return;
-    }
-    if (previous !== next) {
-      notify('登录态已保存', '仅保存必要的登录 Cookie，可以关闭页面。', 'B站登录态');
-    }
   }
 
   async function readHomeReward(cookie) {
@@ -341,11 +287,10 @@
   }
 
   async function main() {
-    if (MODE === 'capture') return capture();
     if (MODE === 'home') return home();
     if (MODE === 'live') return live();
     if (MODE === 'vip') return vip();
-    notify('未指定有效任务', '请通过订阅内的定时任务或登录态获取规则运行。', 'B站签到');
+    notify('未指定有效任务', '请通过 SignInAuto.plugin 内的定时任务运行。', 'B站签到');
   }
 
   main().catch(() => {

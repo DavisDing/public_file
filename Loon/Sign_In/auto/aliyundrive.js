@@ -1,4 +1,4 @@
-// Loon Cron / Response。阿里云盘签到，仅调用签到列表接口，不领取额外奖励、不参与组队。
+// Loon Cron。阿里云盘签到，仅调用签到列表接口，不领取额外奖励、不参与组队；不采集凭据。
 (function () {
   'use strict';
 
@@ -20,11 +20,7 @@
   }
 
   function done() {
-    try {
-      // HTTP 请求/响应脚本必须返回空对象放行；无参 $done() 只用于 Cron。
-      if (MODE === 'capture') $done({});
-      else $done();
-    } catch { /* Loon 释放任务 */ }
+    try { $done(); } catch { /* Loon 释放任务 */ }
   }
 
   function httpRequest(method, url, headers, body) {
@@ -79,25 +75,6 @@
     const code = String(payload.code || payload.error || '').toLowerCase();
     return /refreshtokenexpired|invalidparameter\.refreshtoken|invalidparameter\.authorization|accesstokeninvalid|accesstokenexpired/.test(code)
       || /refresh.?token.*(?:expired|invalid)|token.*已(?:过期|失效)/i.test(String(payload.message || ''));
-  }
-
-  function capture() {
-    const response = typeof $response !== 'undefined' && $response ? $response : null;
-    const body = response && typeof response.body === 'string' ? response.body : '';
-    const parsed = parseJSON(body);
-    const token = parsed.ok && parsed.value ? parsed.value.refresh_token : null;
-    if (!nonEmptyString(token)) {
-      notify('授权获取失败', '响应中没有 refresh_token，请重新登录阿里云盘后再试。', '阿里云盘登录态');
-      return;
-    }
-    const previous = read(REFRESH_KEY);
-    if (!write(REFRESH_KEY, token)) {
-      notify('授权保存失败', '请检查 Loon 的持久化存储权限后重试。', '阿里云盘登录态');
-      return;
-    }
-    if (previous !== token) {
-      notify('授权已保存', '可以关闭阿里云盘登录页面。', '阿里云盘登录态');
-    }
   }
 
   function configuredRefreshToken() {
@@ -157,15 +134,14 @@
   }
 
   async function main() {
-    if (MODE === 'capture') return capture();
     if (MODE !== 'signin') {
-      return notify('未指定有效任务', '请通过订阅内的定时任务或授权获取规则运行。', '阿里云盘签到');
+      return notify('未指定有效任务', '请通过 SignInAuto.plugin 内的定时任务运行。', '阿里云盘签到');
     }
 
     const title = '阿里云盘签到';
     const refreshToken = configuredRefreshToken();
     if (!refreshToken) {
-      return notify('缺少授权', '请在 Loon 中开启本插件的 MITM 并打开阿里云盘 App 登录，然后再运行。', title);
+      return notify('缺少授权', '请先启用登录态采集插件，打开阿里云盘 App 登录并确认“授权已保存”，然后再运行。', title);
     }
 
     const refreshed = await refreshAccessToken(refreshToken);
