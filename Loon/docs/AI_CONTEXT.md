@@ -1,0 +1,23 @@
+# 项目上下文
+
+项目面向 iOS、macOS 和 tvOS 的 Loon 客户端。目录用途见 [README](../README.md)。
+
+本项目位于 GitHub 仓库 `DavisDing/public_file` 的 `main` 分支下。本文以 `Loon/` 为项目根目录。配置放在 `Config/`，独立分流规则放在 `Rule/`。自动签到入口为 [Plugin/SignInAuto.plugin](../Plugin/SignInAuto.plugin)，通过 Raw 地址引用 `Script/SignIn/` 中的脚本。说明和许可文件与脚本一同维护。`dist/` 只用于本地打包。
+
+`Sign_In/` 仅保留历史配置、帮助文件和旧插件入口。修改主插件后，在 `Loon/` 下执行 `cp Plugin/SignInAuto.plugin Sign_In/auto/SignInAuto.plugin` 同步兼容文件，并运行测试。脚本只维护一份。
+
+## 平台优先级
+
+**iOS（iPhone/iPad）> macOS > tvOS，iOS 是最主要目标。** 新增或修改插件、脚本时，先保证 iOS 端可用，再适配 macOS，最后 tvOS。功能取舍、交互、通知或兼容性发生冲突时以 iOS 为准，不得为了 macOS 或 tvOS 牺牲 iOS 主路径。平台差异和验证结果按 iOS、macOS、tvOS 分别记录。
+
+空配置文件仅用于预留路径。[后台自动签到](../Script/SignIn/README.md)是当前维护的签到实现：一个插件 `SignInAuto.plugin` 内置「采集登录态」开关，含六条签到 Cron（对应五个签到 JS，其中 B站大会员任务每月 1、15 日运行）、五条受开关控制的 MITM 登录态采集规则（对应五个 `cookie-*.js`）和一个手动状态与有效性检查入口 `login-status.js`。采集完成后关闭开关即停用采集，签到任务继续运行。登录态使用本机持久化存储；`login-status.js` 同时显示是否保存过、采集时间并联网检查有效性，网络错误和风控只报暂时无法判断。插件参数 `check_auto_refresh` 默认关闭，开启后仅阿里云盘检查会刷新并轮换 refresh token。Loon 插件页参数控件是静态的，不能由脚本回写动态状态，因此状态通过通用脚本通知展示。脚本头部含版本与修改时间，插件 `#!desc` 显示当前版本。脚本目录说明见 [Script 目录](../Script/README.md)。
+
+B站直播签到活动已下线，自动签到中已移除该功能：没有直播签到 Cron，也没有 `live` 手动入口。
+
+阿里云盘签到后还会读取当日奖励明细：只领取状态明确为可领取的签到奖励、已完成任务奖励和 VIP 日奖励（VIP 日奖励先查会员资格），不代为完成任务、不组队，领取后再查一次列表。
+
+拼多多只执行每日打卡和复查：查询到明确可打卡时才调用一次签到接口，已打卡或抽奖日不写；不自动抽奖、不点亮消费券、不执行其它任务。它的登录态保存在 `loon.signin.pdd.session`，包含网页登录 Cookie 和打卡所需请求头。
+
+在 `Loon/` 目录运行 `node --test Tests/*.test.js` 验证离线逻辑；当前测试为 `Tests/signin-auto.test.js`。测试不联网、不使用真实账号，也不代表 iOS、macOS、tvOS Loon 客户端验收。凭据、Cookie、Token、userHash、请求头和原始响应不得写入仓库或日志。
+
+语法参考 [Loon 官方文档](https://nsloon.app/docs/intro)。涉及平台差异时分别核对客户端支持情况。

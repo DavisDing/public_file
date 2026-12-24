@@ -1,6 +1,6 @@
 # Loon 后台自动签到
 
-本目录是真实的 Loon 后台签到脚本，不是“提醒你打开 App”。一个插件 `SignInAuto.plugin` 同时承载三类规则：
+[SignInAuto.plugin](../../Plugin/SignInAuto.plugin) 引用本目录中的 11 个脚本，包含三类规则。
 
 - 六条 Cron 签到任务（对应 `bilibili.js`、`ithome.js`、`baidupan.js`、`aliyundrive.js`、`pinduoduo.js`）——始终启用，不拦截网页、不依赖 MITM。
 - 五条 MITM 登录态采集规则（对应五个 `cookie-*.js`）——受插件内的「采集登录态」开关控制，首次使用或授权失效时打开，采集完成后关闭。
@@ -31,17 +31,17 @@ B站直播签到活动已经下线，自动签到中已移除对应功能：没�
 
 ## 安装和首次采集
 
-1. 将本目录五个签到 JS、五个 `cookie-*.js`、`login-status.js` 和 `SignInAuto.plugin` 原样上传到 GitHub 仓库 `DavisDing/public_file` 的 `main` 分支，路径为 `Loon/Sign_In/auto/`。如果仓库、分支或目录不同，要同步替换插件内的 URL。
+1. 确认 [插件](../../Plugin/SignInAuto.plugin) 和本目录的 11 个 JS 已发布到同一仓库的 `main` 分支。
 2. 先停用旧签到订阅和旧插件中会执行点赞、弹幕、答题或额外领奖的任务，避免重复或越界执行。不要用旧订阅替换整份 Loon 配置。
 3. 在 Loon 中安装 `SignInAuto.plugin`。插件内置一个「采集登录态」开关（默认关闭），以及 `api.bilibili.com`、`napi.ithome.com`、`pan.baidu.com`、`auth.alipan.com`、`auth.aliyundrive.com`、`m.pinduoduo.net`、`api.pinduoduo.com`、`mobile.yangkeduo.com` 的 MITM 声明；首次采集前请确认已信任 Loon 的证书。
 
 插件地址：
 
 ```text
-https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Sign_In/auto/SignInAuto.plugin
+https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Plugin/SignInAuto.plugin
 ```
 
-上传后先确认插件和十一个 JS 的 Raw 地址都可读（HTTP 200），再导入 Loon。
+发布时请一并提交 `Loon/Plugin/SignInAuto.plugin` 和 `Loon/Script/SignIn/`，确认插件和 11 个 JS 的 Raw 地址均返回 HTTP 200 后再导入。使用其他仓库、分支或目录时，需同步修改插件中的脚本地址。
 
 ## 首次获取登录态
 
@@ -109,7 +109,7 @@ Loon 的插件参数界面只显示静态的开关、输入框或选择项，脚
 
 ## 验证范围和已知风险
 
-当前仅完成离线验证：`Tests/signin-auto.test.js` 使用脱敏夹具模拟 Loon 的 `$httpClient`、`$persistentStore` 和通知回调，覆盖成功、已签、重复运行、登录失效、网络异常、坏响应、字段缺失、额外动作保护、敏感值不进通知、状态与有效性检查（含自动刷新开关）、脚本版本注释，阿里云盘的签到奖励/任务奖励/VIP 日奖励领取、已领取与未达成跳过、领取失败停止、复查未确认，拼多多的采集、先查后签、复查、抽奖日跳过、风控与网络失败，以及“采集脚本不发起网络请求、签到脚本不含请求/响应采集逻辑、采集规则受开关控制、签到任务不受开关影响、只读查询最多重试一次、写操作不重试”。没有向真实服务发送账号请求。
+当前仅完成离线验证：[离线测试](../../Tests/signin-auto.test.js) 使用脱敏夹具模拟 Loon 的 `$httpClient`、`$persistentStore` 和通知回调，覆盖成功、已签、重复运行、登录失效、网络异常、坏响应、字段缺失、额外动作保护、敏感值不进通知、状态与有效性检查（含自动刷新开关）、脚本版本注释，阿里云盘的签到奖励/任务奖励/VIP 日奖励领取、已领取与未达成跳过、领取失败停止、复查未确认，拼多多的采集、先查后签、复查、抽奖日跳过、风控与网络失败，以及“采集脚本不发起网络请求、签到脚本不含请求/响应采集逻辑、采集规则受开关控制、签到任务不受开关影响、只读查询最多重试一次、写操作不重试”。没有向真实服务发送账号请求。
 
 | 环境 | 结果 |
 | --- | --- |

@@ -1,1 +1,18 @@
 .DS_Store
+
+# 本地私有配置、订阅和凭据
+Private/
+*.local.conf
+.env
+.env.*
+!.env.example
+
+# 证书私钥及密钥容器
+*.key
+*.p12
+*.pfx
+*.pem
+
+# 本地发布包
+/dist/
+/Loon/dist/
