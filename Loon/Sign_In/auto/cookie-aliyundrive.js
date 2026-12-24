@@ -1,5 +1,5 @@
-// 版本：2026.12.23.4
-// 修改时间：2026-12-23 16:32 +08:00
+// 版本：2026.12.24.3
+// 修改时间：2026-12-24 11:12 +08:00
 // Loon Response（仅用于登录态采集，可随 SignInCookie.plugin 一起停用）。
 (function () {
   'use strict';
@@ -35,7 +35,9 @@
       notify('授权获取失败', '响应中没有 refresh_token，请重新登录阿里云盘后再试。');
       return;
     }
-    const previous = read(REFRESH_KEY) || read(OLD_REFRESH_KEY);
+    const current = read(REFRESH_KEY);
+    const previous = current || read(OLD_REFRESH_KEY);
+    if (current === token) return;
     if (!write(REFRESH_KEY, token)) {
       notify('授权保存失败', '请检查 Loon 的持久化存储权限后重试。');
       return;

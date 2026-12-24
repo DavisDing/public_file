@@ -1,5 +1,5 @@
-// 版本：2026.12.23.4
-// 修改时间：2026-12-23 16:32 +08:00
+// 版本：2026.12.24.3
+// 修改时间：2026-12-24 11:12 +08:00
 // Loon Cron。B站主站每日登录与大会员特权领取，读取本机已采集的登录 Cookie；不采集凭据。
 (function () {
   'use strict';
@@ -61,6 +61,19 @@
     return !res.error && res.status !== null && res.status >= 200 && res.status < 300;
   }
 
+  function transient(res) {
+    return !!res.error || res.status === 429 || (res.status !== null && res.status >= 500);
+  }
+
+  async function readRequest(method, url, headers, body) {
+    let res = await httpRequest(method, url, headers, body);
+    if (transient(res)) {
+      await wait(700);
+      res = await httpRequest(method, url, headers, body);
+    }
+    return res;
+  }
+
   function parseJSON(body) {
     try { return { ok: true, value: JSON.parse(body) }; } catch { return { ok: false }; }
   }
@@ -93,25 +106,29 @@
   }
 
   function apiHeaders(cookie, referer, accept = 'application/json, text/plain, */*') {
-    return {
+    const headers = {
       Cookie: serializeCookie(cookie),
       'User-Agent': UA,
       Referer: referer,
       Accept: accept,
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
     };
+    const origin = accept.startsWith('application/json') && String(referer).match(/^https?:\/\/[^/]+/);
+    if (origin) headers.Origin = origin[0];
+    return headers;
   }
 
   function requireCookie(needCsrf, title) {
     const cookie = loadCookie();
     if (!cookie.SESSDATA || (needCsrf && !cookie.bili_jct)) {
-      notify('缺少登录态', '请先启用登录态采集插件，打开 B站网页登录并确认“登录态已保存”，然后再运行。', title);
+      notify('缺少登录态', '请先采集 B站登录态。', title);
       return null;
     }
     return cookie;
   }
 
   async function readHomeReward(cookie) {
-    const res = await httpRequest('GET',
+    const res = await readRequest('GET',
       'https://api.bilibili.com/x/member/web/exp/reward',
       apiHeaders(cookie, 'https://www.bilibili.com/'));
     if (res.error) return { kind: 'network' };
@@ -132,34 +149,38 @@
     const cookie = requireCookie(false, title);
     if (!cookie) return;
     const before = await readHomeReward(cookie);
-    if (before.kind === 'network') return notify('网络异常，结果未确认', '主站登录状态未取得。', title);
-    if (before.kind === 'http') return notify('请求失败，结果未确认', 'HTTP ' + before.status + '，未取得主站登录状态。', title);
-    if (before.kind === 'invalid') return notify('响应异常，结果未确认', '主站登录状态响应不是有效 JSON。', title);
-    if (before.kind === 'auth') return notify('登录状态失效', '请打开 B站 App 重新登录，刷新本机登录态。', title);
+    if (before.kind === 'network') return notify('网络异常', '结果未确认。', title);
+    if (before.kind === 'http') {
+      return notify(before.status === 412 ? '请求受限' : '请求失败',
+        before.status === 412 ? 'HTTP 412（可能为风控拦截），结果未确认。请稍后在 B站 App 核对。'
+          : 'HTTP ' + before.status + '，结果未确认。', title);
+    }
+    if (before.kind === 'invalid') return notify('响应异常', '结果未确认。', title);
+    if (before.kind === 'auth') return notify('登录失效', '请重新登录后采集 B站登录态。', title);
     if (before.kind === 'done') return notify('今日已登录', '每日登录奖励已完成。', title);
     if (before.kind === 'unknown') {
-      const suffix = before.code == null ? '' : '，状态码 ' + before.code;
-      return notify('状态未确认', '未取得每日登录奖励状态' + suffix + '。', title);
+      const suffix = before.code == null ? '' : '状态码 ' + before.code + '，';
+      return notify('未确认', suffix + '未取得每日登录状态。', title);
     }
 
     const page = await httpRequest('GET', 'https://www.bilibili.com/',
       apiHeaders(cookie, 'https://www.bilibili.com/', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'));
-    if (page.error) return notify('网络异常，结果未确认', '已发现每日登录未完成，但访问主站失败。', title);
-    if (!okResponse(page)) return notify('请求失败，结果未确认', '已发现每日登录未完成，但访问主站返回 HTTP ' + page.status + '。', title);
+    if (page.error) return notify('网络异常', '访问主站失败，结果未确认。', title);
+    if (!okResponse(page)) return notify('请求失败', '访问主站返回 HTTP ' + page.status + '，结果未确认。', title);
 
     await wait(1500);
     const after = await readHomeReward(cookie);
-    if (after.kind === 'done') return notify('今日登录已记账', '已访问主站，每日登录奖励已确认。', title);
-    if (after.kind === 'network') return notify('网络异常，结果未确认', '已访问主站，但复查每日登录奖励失败。', title);
-    if (after.kind === 'http') return notify('请求失败，结果未确认', '已访问主站，但复查返回 HTTP ' + after.status + '。', title);
+    if (after.kind === 'done') return notify('今日已登录', '已访问主站，奖励已到账。', title);
+    if (after.kind === 'network') return notify('网络异常', '复查失败，结果未确认。', title);
+    if (after.kind === 'http') return notify('请求失败', '复查返回 HTTP ' + after.status + '，结果未确认。', title);
+    if (after.kind === 'auth') return notify('登录失效', '请重新登录后采集 B站登录态。', title);
     if (after.kind === 'invalid' || after.kind === 'unknown' || after.kind === 'todo') {
-      return notify('登录奖励未确认', '已访问主站，但每日登录奖励仍未确认。', title);
+      return notify('未确认', '已访问主站，奖励仍未到账。', title);
     }
-    if (after.kind === 'auth') return notify('登录状态失效', '请打开 B站 App 重新登录，刷新本机登录态。', title);
   }
 
   async function privilegeSnapshot(cookie) {
-    const res = await httpRequest('GET',
+    const res = await readRequest('GET',
       'https://api.bilibili.com/x/vip/privilege/my',
       apiHeaders(cookie, 'https://big.bilibili.com/mobile/cardBag'));
     if (res.error) return { kind: 'network' };
@@ -209,61 +230,64 @@
     const cookie = requireCookie(true, title);
     if (!cookie) return;
     const snapshot = await privilegeSnapshot(cookie);
-    if (snapshot.kind === 'network') return notify('网络异常，结果未确认', '大会员卡券状态未取得，未执行领取。', title);
-    if (snapshot.kind === 'http') return notify('请求失败，结果未确认', '大会员卡券状态返回 HTTP ' + snapshot.status + '。', title);
-    if (snapshot.kind === 'invalid') return notify('响应异常，结果未确认', '大会员卡券状态响应缺少必要字段，未执行领取。', title);
-    if (snapshot.kind === 'auth') return notify('登录状态失效', '请打开 B站 App 重新登录，刷新本机登录态。', title);
-    if (snapshot.kind === 'notvip') return notify('无大会员资格', '当前账号未返回有效的大会员资格，未执行领取。', title);
+    if (snapshot.kind === 'network') return notify('网络异常', '未取得卡券状态，未执行领取。', title);
+    if (snapshot.kind === 'http') return notify('请求失败', 'HTTP ' + snapshot.status + '，未执行领取。', title);
+    if (snapshot.kind === 'invalid') return notify('响应异常', '未取得卡券状态，未执行领取。', title);
+    if (snapshot.kind === 'auth') return notify('登录失效', '请重新登录后采集 B站登录态。', title);
+    if (snapshot.kind === 'notvip') return notify('无大会员资格', '未执行领取。', title);
     if (snapshot.kind === 'unknown') {
-      const suffix = snapshot.code == null ? '' : '，状态码 ' + snapshot.code;
-      return notify('状态未确认', '未取得卡券状态' + suffix + '，未执行领取。', title);
+      const suffix = snapshot.code == null ? '' : '状态码 ' + snapshot.code + '，';
+      return notify('未确认', suffix + '未取得卡券状态，未执行领取。', title);
     }
 
-    const lines = [];
+    const notes = {};
     const pending = [];
     for (const target of PRIVILEGES) {
       const state = snapshot.states[target.type];
       if (state === undefined) {
-        lines.push(target.name + '：未返回资格信息，未执行');
+        notes[target.type] = '未返回';
       } else if (state === 0) {
         pending.push(target);
       } else if (state === 1) {
-        lines.push(target.name + '：已领取');
+        notes[target.type] = '已领取';
       } else if (state === 2) {
-        lines.push(target.name + '：未达成领取条件或无资格');
+        notes[target.type] = '无资格';
       } else {
-        lines.push(target.name + '：状态未确认（状态码 ' + state + '），未执行');
+        notes[target.type] = '未确认（' + state + '）';
       }
     }
 
     if (!pending.length) {
-      notify('卡券状态已核对', lines.join('\n') + '\n未发起领取请求。', title);
+      const lines = PRIVILEGES.map(target => notes[target.type] ? target.name + '：' + notes[target.type] : '').filter(Boolean);
+      notify('无需领取', lines.join('\n') || '今日无可领取项目。', title);
       return;
     }
 
+    let stopped = false;
+    let skipped = '';
     for (let index = 0; index < pending.length; index++) {
       const target = pending[index];
       const result = await receivePrivilege(cookie, target.type);
       const rest = pending.slice(index + 1).map(item => item.name).join('、');
-      let stop = false;
-      if (result.kind === 'success') lines.push(target.name + '：领取成功');
-      else if (result.kind === 'already') lines.push(target.name + '：已领取过');
-      else if (result.kind === 'busy') lines.push(target.name + '：服务端繁忙，结果未确认');
-      else if (result.kind === 'auth') { lines.push(target.name + '：登录状态失效'); stop = true; }
-      else if (result.kind === 'csrf') { lines.push(target.name + '：CSRF 校验失败'); stop = true; }
-      else if (result.kind === 'network') { lines.push(target.name + '：网络异常，结果未确认'); stop = true; }
-      else if (result.kind === 'http') { lines.push(target.name + '：请求失败，结果未确认（HTTP ' + result.status + '）'); stop = true; }
-      else if (result.kind === 'invalid') { lines.push(target.name + '：响应异常，结果未确认'); stop = true; }
+      if (result.kind === 'success' || result.kind === 'already') notes[target.type] = '已领取';
+      else if (result.kind === 'busy') notes[target.type] = '未确认';
+      else if (result.kind === 'auth') { notes[target.type] = '登录失效'; stopped = true; }
+      else if (result.kind === 'csrf') { notes[target.type] = '校验失败'; stopped = true; }
+      else if (result.kind === 'network') { notes[target.type] = '网络异常'; stopped = true; }
+      else if (result.kind === 'http') { notes[target.type] = '请求失败（HTTP ' + result.status + '）'; stopped = true; }
+      else if (result.kind === 'invalid') { notes[target.type] = '响应异常'; stopped = true; }
       else {
-        const suffix = result.code == null ? '' : '，状态码 ' + result.code;
-        lines.push(target.name + '：结果未确认' + suffix);
+        const suffix = result.code == null ? '' : '（' + result.code + '）';
+        notes[target.type] = '未确认' + suffix;
       }
-      if (stop) {
-        if (rest) lines.push('剩余可领取项已跳过：' + rest);
+      if (stopped) {
+        if (rest) skipped = '已跳过：' + rest;
         break;
       }
     }
-    notify('领取结果', lines.join('\n'), title);
+    const lines = PRIVILEGES.map(target => notes[target.type] ? target.name + '：' + notes[target.type] : '').filter(Boolean);
+    if (skipped) lines.push(skipped);
+    notify(stopped ? '部分未确认' : '领取完成', lines.join('\n'), title);
   }
 
   async function main() {
@@ -273,6 +297,6 @@
   }
 
   main().catch(() => {
-    notify('执行异常，结果未确认', '请稍后重试；不要连续重复运行。', 'B站签到');
+    notify('执行异常', '结果未确认，请稍后重试。', 'B站签到');
   }).finally(done);
 })();

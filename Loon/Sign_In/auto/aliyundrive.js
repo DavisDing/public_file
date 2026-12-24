@@ -1,5 +1,5 @@
-// 版本：2026.12.23.4
-// 修改时间：2026-12-23 16:32 +08:00
+// 版本：2026.12.24.3
+// 修改时间：2026-12-24 11:12 +08:00
 // Loon Cron。阿里云盘签到，并领取当日可领取的签到奖励、任务奖励和 VIP 日奖励；不执行任务、不组队；不采集凭据。
 (function () {
   'use strict';
@@ -9,9 +9,9 @@
   const OLD_REFRESH_KEY = 'lkAliYunPanRefreshTokenKey';
   const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
   const API_BASE = 'https://member.alipan.com';
-  const SIGN_LIST_URL = API_BASE + '/v1/activity/sign_in_list';
+  const SIGN_LIST_URL = API_BASE + '/v2/activity/sign_in_list?_rx-s=mobile';
   const SIGN_REWARD_URL = API_BASE + '/v1/activity/sign_in_reward?_rx-s=mobile';
-  const REWARD_LIST_URL = API_BASE + '/v2/activity/sign_in_list?_rx-s=mobile';
+  const REWARD_LIST_URL = SIGN_LIST_URL;
   const TASK_REWARD_URL = API_BASE + '/v2/activity/sign_in_task_reward?_rx-s=mobile';
   const VIP_INFO_URL = API_BASE + '/v2/activity/vip_day_info';
   const VIP_REWARD_URL = API_BASE + '/v2/activity/vip_day_reward';
@@ -117,8 +117,8 @@
   }
 
   function logsOf(result) {
-    return Array.isArray(result.signInLogs) ? result.signInLogs
-      : Array.isArray(result.signInInfos) ? result.signInInfos : null;
+    return Array.isArray(result.signInInfos) ? result.signInInfos
+      : Array.isArray(result.signInLogs) ? result.signInLogs : null;
   }
 
   function recordOf(logs, day) {
@@ -147,7 +147,7 @@
   }
 
   async function signIn(accessToken) {
-    const res = await postApi(accessToken, SIGN_LIST_URL, {});
+    const res = await postApi(accessToken, SIGN_LIST_URL, { isReward: false });
     if (res.kind !== 'ok') return res;
     const logs = logsOf(res.result);
     if (!logs || !logs.length) return { kind: 'unconfirmed', reason: 'missing' };
@@ -155,7 +155,12 @@
     const record = recordOf(logs, today);
     if (!record) return { kind: 'unconfirmed', reason: 'today' };
     if (record.status === 'normal') {
-      return { kind: 'signed', count: codeNumber(res.result.signInCount), day: today };
+      return {
+        kind: 'signed',
+        count: codeNumber(res.result.signInCount),
+        day: today,
+        rewards: Array.isArray(record.rewards) ? record.rewards : null,
+      };
     }
     if (record.status === 'miss') return { kind: 'unconfirmed', reason: 'notyet' };
     return { kind: 'unconfirmed', reason: 'status' };
@@ -163,7 +168,7 @@
 
   // 读取签到活动页的奖励明细（v2 列表含每天的 rewards 状态）。
   async function fetchRewardDetail(accessToken, day) {
-    const res = await postApi(accessToken, REWARD_LIST_URL, {});
+    const res = await postApi(accessToken, REWARD_LIST_URL, { isReward: false });
     if (res.kind !== 'ok') return res;
     const record = recordOf(logsOf(res.result), day);
     if (!record || !Array.isArray(record.rewards)) return { kind: 'invalid' };
@@ -204,21 +209,22 @@
 
   function claimFailureText(stopped) {
     if (stopped.kind === 'network') return '网络异常';
-    if (stopped.kind === 'http') return '请求失败（HTTP ' + stopped.status + '）';
-    if (stopped.kind === 'auth') return '授权已失效';
-    if (stopped.kind === 'failed') return '服务端返回 success=false';
+    if (stopped.kind === 'http') return '请求失败';
+    if (stopped.kind === 'auth') return '授权失效';
+    if (stopped.kind === 'failed') return '服务端未成功';
     return '响应异常';
   }
 
   async function settleRewards(accessToken, signed, title) {
-    const countText = signed.count !== null ? '，本月累计 ' + signed.count + ' 天' : '';
-    const base = '已核对今日签到记录' + countText + '。';
-    const detail = await fetchRewardDetail(accessToken, signed.day);
+    const countLine = signed.count !== null ? '本月累计 ' + signed.count + ' 天' : '今日已签到';
+    const detail = Array.isArray(signed.rewards)
+      ? { kind: 'ok', rewards: signed.rewards }
+      : await fetchRewardDetail(accessToken, signed.day);
     if (detail.kind === 'auth') {
-      return notify('授权已失效', '请打开阿里云盘 App 重新登录，刷新本机授权。', title);
+      return notify('授权失效', '请重新登录后采集阿里云盘登录态。', title);
     }
     if (detail.kind !== 'ok') {
-      return notify('今日已签到', base + '奖励明细未取得，未发起领取。', title);
+      return notify('已签到', countLine + '\n奖励明细未取得，未发起领取。', title);
     }
 
     const before = summarizeRewards(detail.rewards);
@@ -231,12 +237,12 @@
       const lines = [];
       for (const type of REWARD_ORDER) {
         const label = REWARD_LABELS[type];
-        if (before.claimed.includes(type)) lines.push(label + '：此前已领取');
-        else if (before.unavailable.includes(type)) lines.push(label + '：未达成领取条件');
-        else if (before.unknown.includes(type)) lines.push(label + '：状态未知，未领取');
+        if (before.claimed.includes(type)) lines.push(label + '：已领取');
+        else if (before.unavailable.includes(type)) lines.push(label + '：未达成');
+        else if (before.unknown.includes(type)) lines.push(label + '：未知');
       }
-      if (!lines.length) lines.push('今日没有可领取的奖励。');
-      return notify('今日已签到', base + '\n' + lines.join('\n'), title);
+      if (!lines.length) lines.push('今日无可领取奖励。');
+      return notify('已签到', countLine + '\n' + lines.join('\n'), title);
     }
 
     const notes = {};
@@ -244,7 +250,7 @@
     let stopped = null;
     for (const type of tasks) {
       const res = await claimReward(accessToken, signed.day, type);
-      if (res.kind === 'notvip') { notes[type] = '未达成领取条件'; continue; }
+      if (res.kind === 'notvip') { notes[type] = '未达成'; continue; }
       if (res.kind !== 'ok') { stopped = { type, kind: res.kind, status: res.status }; break; }
       attempted.push(type);
     }
@@ -255,25 +261,25 @@
       if (verified.kind === 'ok') after = summarizeRewards(verified.rewards);
     }
     for (const type of attempted) {
-      notes[type] = after && after.claimed.includes(type) ? '领取成功' : '已请求领取，结果未确认';
+      notes[type] = after && after.claimed.includes(type) ? '已领取' : '未确认';
     }
-    if (stopped) notes[stopped.type] = claimFailureText(stopped) + '，结果未确认';
+    if (stopped) notes[stopped.type] = '未确认（' + claimFailureText(stopped) + '）';
 
     const lines = [];
     for (const type of REWARD_ORDER) {
       const label = REWARD_LABELS[type];
       if (notes[type]) lines.push(label + '：' + notes[type]);
-      else if (before.claimed.includes(type)) lines.push(label + '：此前已领取');
-      else if (before.unavailable.includes(type)) lines.push(label + '：未达成领取条件');
-      else if (before.unknown.includes(type)) lines.push(label + '：状态未知，未领取');
+      else if (before.claimed.includes(type)) lines.push(label + '：已领取');
+      else if (before.unavailable.includes(type)) lines.push(label + '：未达成');
+      else if (before.unknown.includes(type)) lines.push(label + '：未知');
     }
     if (stopped) {
       const rest = tasks.slice(tasks.indexOf(stopped.type) + 1).filter(type => !notes[type]);
-      if (rest.length) lines.push('后续奖励已跳过：' + rest.map(type => REWARD_LABELS[type]).join('、'));
+      if (rest.length) lines.push('已跳过：' + rest.map(type => REWARD_LABELS[type]).join('、'));
     }
-    const pending = attempted.some(type => notes[type] !== '领取成功');
-    const subtitle = stopped || pending ? '今日已签到，部分奖励未确认' : '今日已签到';
-    return notify(subtitle, base + '\n' + lines.join('\n'), title);
+    const pending = attempted.some(type => notes[type] !== '已领取');
+    const subtitle = stopped || pending ? '部分未确认' : '已签到';
+    return notify(subtitle, countLine + '\n' + lines.join('\n'), title);
   }
 
   async function main() {
@@ -284,37 +290,37 @@
     const title = '阿里云盘签到';
     const refreshToken = configuredRefreshToken();
     if (!refreshToken) {
-      return notify('缺少授权', '请先启用登录态采集插件，打开阿里云盘 App 登录并确认“授权已保存”，然后再运行。', title);
+      return notify('缺少授权', '请先采集阿里云盘登录态。', title);
     }
 
     const refreshed = await refreshAccessToken(refreshToken);
-    if (refreshed.kind === 'network') return notify('网络异常，结果未确认', '刷新授权失败，未发起签到。', title);
-    if (refreshed.kind === 'http') return notify('请求失败，结果未确认', '刷新授权返回 HTTP ' + refreshed.status + '，未发起签到。', title);
-    if (refreshed.kind === 'invalid') return notify('响应异常，结果未确认', '刷新授权的响应缺少必要字段，未发起签到。', title);
-    if (refreshed.kind === 'auth') return notify('授权已失效', '请打开阿里云盘 App 重新登录，刷新本机授权。', title);
+    if (refreshed.kind === 'network') return notify('网络异常', '刷新授权失败，未签到。', title);
+    if (refreshed.kind === 'http') return notify('请求失败', 'HTTP ' + refreshed.status + '，未签到。', title);
+    if (refreshed.kind === 'invalid') return notify('响应异常', '刷新授权失败，未签到。', title);
+    if (refreshed.kind === 'auth') return notify('授权失效', '请重新登录后采集阿里云盘登录态。', title);
 
     if (!write(REFRESH_KEY, refreshed.refreshToken)) {
-      return notify('授权保存失败', '新授权未能保存，未发起签到；旧 refresh_token 可能已失效，请立即重新打开阿里云盘登录刷新授权。', title);
+      return notify('保存失败', '新授权未保存，请重新登录。', title);
     }
 
     const signed = await signIn(refreshed.accessToken);
-    if (signed.kind === 'network') return notify('网络异常，结果未确认', '签到请求没有收到响应。', title);
-    if (signed.kind === 'http') return notify('请求失败，结果未确认', '签到接口返回 HTTP ' + signed.status + '。', title);
-    if (signed.kind === 'invalid') return notify('响应异常，结果未确认', '签到响应不是有效 JSON 或缺少必要字段。', title);
-    if (signed.kind === 'auth') return notify('授权已失效', '请打开阿里云盘 App 重新登录，刷新本机授权。', title);
-    if (signed.kind === 'failed') return notify('本次签到未成功', '服务端返回 success=false。', title);
+    if (signed.kind === 'network') return notify('网络异常', '结果未确认。', title);
+    if (signed.kind === 'http') return notify('请求失败', 'HTTP ' + signed.status + '，结果未确认。', title);
+    if (signed.kind === 'invalid') return notify('响应异常', '结果未确认。', title);
+    if (signed.kind === 'auth') return notify('授权失效', '请重新登录后采集阿里云盘登录态。', title);
+    if (signed.kind === 'failed') return notify('未成功', '服务端未返回成功。', title);
     if (signed.kind === 'signed') return settleRewards(refreshed.accessToken, signed, title);
 
     const reasons = {
-      missing: '响应缺少签到明细。',
-      today: '响应中没有今日的签到记录。',
-      notyet: '签到后今日记录仍显示未签到。',
-      status: '今日签到记录状态未知。',
+      missing: '缺少签到明细。',
+      today: '没有今日签到记录。',
+      notyet: '签到后仍显示未签到。',
+      status: '今日签到状态未知。',
     };
-    notify('今日签到状态未确认', (reasons[signed.reason] || '响应缺少可核对的签到明细。') + '请以阿里云盘官方记录为准。', title);
+    notify('未确认', (reasons[signed.reason] || '缺少可核对的签到明细。') + '请以阿里云盘官方记录为准。', title);
   }
 
   main().catch(() => {
-    notify('执行异常，结果未确认', '请稍后重试；不要连续重复运行。', '阿里云盘签到');
+    notify('执行异常', '结果未确认，请稍后重试。', '阿里云盘签到');
   }).finally(done);
 })();

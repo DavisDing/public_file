@@ -1,5 +1,5 @@
-// 版本：2026.12.23.4
-// 修改时间：2026-12-23 16:32 +08:00
+// 版本：2026.12.24.3
+// 修改时间：2026-12-24 11:12 +08:00
 // Loon Request（仅用于登录态采集，可随 SignInCookie.plugin 一起停用）。
 (function () {
   'use strict';
@@ -36,6 +36,7 @@
       return;
     }
     const previous = read(HASH_KEY);
+    if (previous === userHash) return;
     if (!write(HASH_KEY, userHash)) {
       notify('登录信息保存失败', '请检查 Loon 的持久化存储权限后重试。');
       return;

@@ -1,5 +1,5 @@
-// 版本：2026.12.23.4
-// 修改时间：2026-12-23 16:32 +08:00
+// 版本：2026.12.24.3
+// 修改时间：2026-12-24 11:12 +08:00
 // Loon Cron。百度网盘会员成长值与网盘 PC 积分签到，不含答题、补签或任务中心；不采集凭据。
 (function () {
   'use strict';
@@ -51,6 +51,19 @@
 
   function okResponse(res) {
     return !res.error && res.status !== null && res.status >= 200 && res.status < 300;
+  }
+
+  function transient(res) {
+    return !!res.error || res.status === 429 || (res.status !== null && res.status >= 500);
+  }
+
+  async function readGet(url, headers) {
+    let res = await httpGet(url, headers);
+    if (transient(res)) {
+      await wait(700);
+      res = await httpGet(url, headers);
+    }
+    return res;
   }
 
   function parseJSON(body) {
@@ -107,14 +120,8 @@
     return null;
   }
 
-  function brief(value, limit) {
-    if (value == null) return '';
-    const text = String(value).replace(/\s+/g, ' ').trim();
-    return text.length > limit ? text.slice(0, limit) + '…' : text;
-  }
-
   async function readGrowth(cookie) {
-    const res = await httpGet(GROWTH_BASE + '&method=signinlist', growthHeaders(cookie));
+    const res = await readGet(GROWTH_BASE + '&method=signinlist', growthHeaders(cookie));
     if (res.error) return { kind: 'network' };
     if (!okResponse(res)) return { kind: 'http', status: res.status };
     const parsed = parseJSON(res.body);
@@ -122,7 +129,7 @@
     const payload = parsed.value || {};
     if (isLoginError(payload)) return { kind: 'auth' };
     const code = codeNumber(payload.error_code);
-    if (code !== 0) return { kind: 'error', code, msg: brief(payload.error_msg, 60) };
+    if (code !== 0) return { kind: 'error', code };
     const data = payload.data;
     if (!data) return { kind: 'invalid' };
     const signed = asBool(data.today_signed);
@@ -132,33 +139,33 @@
 
   async function growthSignin(cookie) {
     const before = await readGrowth(cookie);
-    if (before.kind === 'network') return { kind: 'network', text: '会员成长值：网络异常，结果未确认。' };
-    if (before.kind === 'http') return { kind: 'http', text: '会员成长值：请求失败，结果未确认（HTTP ' + before.status + '）。' };
-    if (before.kind === 'invalid') return { kind: 'invalid', text: '会员成长值：响应异常，结果未确认。' };
-    if (before.kind === 'auth') return { kind: 'auth', text: '会员成长值：登录态失效。' };
+    if (before.kind === 'network') return { kind: 'network', text: '成长值：网络异常' };
+    if (before.kind === 'http') return { kind: 'http', text: '成长值：请求失败（HTTP ' + before.status + '）' };
+    if (before.kind === 'invalid') return { kind: 'invalid', text: '成长值：响应异常' };
+    if (before.kind === 'auth') return { kind: 'auth', text: '成长值：登录失效' };
     if (before.kind === 'error') {
-      const suffix = (before.code == null ? '' : '状态码 ' + before.code) + (before.msg ? '，' + before.msg : '');
-      return { kind: 'error', text: '会员成长值：签到状态查询未成功（' + suffix + '）。' };
+      const suffix = before.code == null ? '' : '（' + before.code + '）';
+      return { kind: 'error', text: '成长值：查询失败' + suffix };
     }
     const beforeDays = countText(before.days);
     if (before.signed) {
-      return { kind: 'ok', text: '会员成长值：今日已签到' + (beforeDays ? '，连续 ' + beforeDays + ' 天' : '') + '。' };
+      return { kind: 'ok', text: '成长值：已签' + (beforeDays ? ' · 连续 ' + beforeDays + ' 天' : '') };
     }
 
     await wait(1500);
     const signRes = await httpGet(GROWTH_BASE + '&method=signin', growthHeaders(cookie));
-    if (signRes.error) return { kind: 'network', text: '会员成长值：签到请求没有收到响应，结果未确认。' };
-    if (!okResponse(signRes)) return { kind: 'http', text: '会员成长值：签到失败，结果未确认（HTTP ' + signRes.status + '）。' };
+    if (signRes.error) return { kind: 'network', text: '成长值：未确认' };
+    if (!okResponse(signRes)) return { kind: 'http', text: '成长值：请求失败（HTTP ' + signRes.status + '）' };
     const parsed = parseJSON(signRes.body);
-    if (!parsed.ok) return { kind: 'invalid', text: '会员成长值：签到响应不是有效 JSON，结果未确认。' };
+    if (!parsed.ok) return { kind: 'invalid', text: '成长值：响应异常' };
     const payload = parsed.value || {};
-    if (isLoginError(payload)) return { kind: 'auth', text: '会员成长值：登录态失效。' };
+    if (isLoginError(payload)) return { kind: 'auth', text: '成长值：登录失效' };
     const code = codeNumber(payload.error_code);
-    if (code === 421001) return { kind: 'ok', text: '会员成长值：服务端提示今日已签到。' };
+    if (code === 421001) return { kind: 'ok', text: '成长值：已签' };
+    if (code === 421003) return { kind: 'blocked', text: '成长值：未允许（421003）' };
     if (code !== 0) {
-      const msg = brief(payload.error_msg, 60);
-      const suffix = (code == null ? '' : '状态码 ' + code) + (msg ? '，' + msg : '');
-      return { kind: 'error', text: '会员成长值：签到未成功（' + suffix + '）。' };
+      const suffix = code == null ? '' : '（' + code + '）';
+      return { kind: 'error', text: '成长值：未成功' + suffix };
     }
     const points = countText(payload.result && payload.result.points);
 
@@ -168,16 +175,16 @@
       const days = countText(after.days) || beforeDays;
       return {
         kind: 'ok',
-        text: '会员成长值：签到成功' + (points ? '，获得 ' + points + ' 成长值' : '')
-          + (days ? '，连续 ' + days + ' 天' : '') + '。',
+        text: '成长值：已签' + (points ? '（+' + points + '）' : '')
+          + (days ? ' · 连续 ' + days + ' 天' : ''),
       };
     }
-    if (after.kind === 'auth') return { kind: 'auth', text: '会员成长值：登录态失效。' };
-    return { kind: 'unconfirmed', text: '会员成长值：签到接口已返回成功，但复查状态未确认。' };
+    if (after.kind === 'auth') return { kind: 'auth', text: '成长值：登录失效' };
+    return { kind: 'unconfirmed', text: '成长值：未确认' };
   }
 
   async function readPoints(cookie) {
-    const res = await httpGet(POINTS_LIST, pointsHeaders(cookie));
+    const res = await readGet(POINTS_LIST, pointsHeaders(cookie));
     if (res.error) return { kind: 'network' };
     if (!okResponse(res)) return { kind: 'http', status: res.status };
     const parsed = parseJSON(res.body);
@@ -185,7 +192,7 @@
     const payload = parsed.value || {};
     if (isLoginError(payload)) return { kind: 'auth' };
     const errno = codeNumber(payload.errno);
-    if (errno !== 0) return { kind: 'error', code: errno, msg: brief(payload.error, 60) };
+    if (errno !== 0) return { kind: 'error', code: errno };
     const data = payload.data;
     if (!data) return { kind: 'invalid' };
     const signed = asBool(data.signed_today);
@@ -195,60 +202,61 @@
 
   async function pointsSignin(cookie) {
     const before = await readPoints(cookie);
-    if (before.kind === 'network') return { kind: 'network', text: '网盘积分：网络异常，结果未确认。' };
-    if (before.kind === 'http') return { kind: 'http', text: '网盘积分：请求失败，结果未确认（HTTP ' + before.status + '）。' };
-    if (before.kind === 'invalid') return { kind: 'invalid', text: '网盘积分：响应异常，结果未确认。' };
-    if (before.kind === 'auth') return { kind: 'auth', text: '网盘积分：登录态失效。' };
+    if (before.kind === 'network') return { kind: 'network', text: '积分：网络异常' };
+    if (before.kind === 'http') return { kind: 'http', text: '积分：请求失败（HTTP ' + before.status + '）' };
+    if (before.kind === 'invalid') return { kind: 'invalid', text: '积分：响应异常' };
+    if (before.kind === 'auth') return { kind: 'auth', text: '积分：登录失效' };
     if (before.kind === 'error') {
-      const suffix = (before.code == null ? '' : '状态码 ' + before.code) + (before.msg ? '，' + before.msg : '');
-      return { kind: 'error', text: '网盘积分：签到状态查询未成功（' + suffix + '）。' };
+      const suffix = before.code == null ? '' : '（' + before.code + '）';
+      return { kind: 'error', text: '积分：查询失败' + suffix };
     }
     const beforeBalance = countText(before.balance);
     if (before.signed) {
-      return { kind: 'ok', text: '网盘积分：今日已签到' + (beforeBalance ? '，余额 ' + beforeBalance : '') + '。' };
+      return { kind: 'ok', text: '积分：已签' + (beforeBalance ? ' · 余额 ' + beforeBalance : '') };
     }
 
     await wait(800);
     const signRes = await httpGet(POINTS_SIGN, pointsHeaders(cookie));
-    if (signRes.error) return { kind: 'network', text: '网盘积分：签到请求没有收到响应，结果未确认。' };
-    if (!okResponse(signRes)) return { kind: 'http', text: '网盘积分：签到失败，结果未确认（HTTP ' + signRes.status + '）。' };
+    if (signRes.error) return { kind: 'network', text: '积分：未确认' };
+    if (!okResponse(signRes)) return { kind: 'http', text: '积分：请求失败（HTTP ' + signRes.status + '）' };
     const parsed = parseJSON(signRes.body);
-    if (!parsed.ok) return { kind: 'invalid', text: '网盘积分：签到响应不是有效 JSON，结果未确认。' };
+    if (!parsed.ok) return { kind: 'invalid', text: '积分：响应异常' };
     const payload = parsed.value || {};
-    if (isLoginError(payload)) return { kind: 'auth', text: '网盘积分：登录态失效。' };
+    if (isLoginError(payload)) return { kind: 'auth', text: '积分：登录失效' };
     const errno = codeNumber(payload.errno);
     if (errno !== 0) {
-      const msg = brief(payload.error, 60);
-      const suffix = (errno == null ? '' : '状态码 ' + errno) + (msg ? '，' + msg : '');
-      return { kind: 'error', text: '网盘积分：签到未成功（' + suffix + '）。' };
+      const suffix = errno == null ? '' : '（' + errno + '）';
+      return { kind: 'error', text: '积分：未成功' + suffix };
     }
 
     await wait(800);
     const after = await readPoints(cookie);
     if (after.kind === 'ok' && after.signed) {
       const balance = countText(after.balance) || beforeBalance;
-      return { kind: 'ok', text: '网盘积分：签到成功' + (balance ? '，当前余额 ' + balance : '') + '。' };
+      return { kind: 'ok', text: '积分：已签' + (balance ? ' · 余额 ' + balance : '') };
     }
-    if (after.kind === 'auth') return { kind: 'auth', text: '网盘积分：登录态失效。' };
-    return { kind: 'unconfirmed', text: '网盘积分：签到接口已返回成功，但复查状态未确认。' };
+    if (after.kind === 'auth') return { kind: 'auth', text: '积分：登录失效' };
+    return { kind: 'unconfirmed', text: '积分：未确认' };
   }
 
   async function signin() {
     const title = '百度网盘签到';
     const cookie = read(COOKIE_KEY).trim();
     if (!cookie) {
-      return notify('缺少登录态', '请先启用登录态采集插件，打开已登录的百度网盘网页并确认“登录态已保存”，然后再运行。', title);
+      return notify('缺少登录态', '请先采集百度网盘登录态。', title);
     }
 
     const growth = await growthSignin(cookie);
     if (growth.kind === 'auth') {
-      return notify('登录态失效', growth.text + '请重新登录后刷新本机登录态。', title);
+      return notify('登录失效', growth.text + '\n请重新登录后采集百度网盘登录态。', title);
     }
     const points = await pointsSignin(cookie);
     if (points.kind === 'auth') {
-      return notify('登录态失效', growth.text + '\n' + points.text + '\n请重新登录后刷新本机登录态。', title);
+      return notify('登录失效', growth.text + '\n' + points.text + '\n请重新登录后采集百度网盘登录态。', title);
     }
-    notify('签到结果', growth.text + '\n' + points.text, title);
+    const completed = (growth.kind === 'ok' ? 1 : 0) + (points.kind === 'ok' ? 1 : 0);
+    notify(completed === 2 ? '今日已签' : completed === 1 ? '部分完成' : '未完成',
+      growth.text + '\n' + points.text, title);
   }
 
   async function main() {
@@ -257,6 +265,6 @@
   }
 
   main().catch(() => {
-    notify('执行异常，结果未确认', '请稍后重试；不要连续重复运行。', '百度网盘签到');
+    notify('执行异常', '结果未确认，请稍后重试。', '百度网盘签到');
   }).finally(done);
 })();

@@ -1,10 +1,10 @@
-// 版本：2026.12.23.4
-// 修改时间：2026-12-23 16:32 +08:00
+// 版本：2026.12.24.3
+// 修改时间：2026-12-24 11:12 +08:00
 // Loon Generic。只读检查本机是否保存过登录态，不发起网络请求，不输出凭据。
 (function () {
   'use strict';
 
-  const VERSION = '2026.12.23.4';
+  const VERSION = '2026.12.24.3';
   const ITEMS = [
     {
       name: 'B站',
@@ -25,6 +25,21 @@
       name: '阿里云盘',
       keys: ['loon.signin.ali.refreshToken', 'lkAliYunPanRefreshTokenKey'],
       capturedKey: 'loon.signin.capturedAt.ali',
+    },
+    {
+      name: '拼多多',
+      keys: ['loon.signin.pdd.session'],
+      capturedKey: 'loon.signin.capturedAt.pdd',
+      valid(value) {
+        try {
+          const state = JSON.parse(value);
+          return !!(state && typeof state === 'object' && !Array.isArray(state)
+            && typeof state.token === 'string' && state.token
+            && typeof state.uid === 'string' && state.uid
+            && state.cookies && typeof state.cookies === 'object'
+            && Object.keys(state.cookies).length > 0);
+        } catch { return false; }
+      },
     },
   ];
 
@@ -57,7 +72,8 @@
     const lines = [];
     let captured = 0;
     for (const item of ITEMS) {
-      const saved = item.keys.some(key => read(key).trim().length > 0);
+      const values = item.keys.map(key => read(key).trim()).filter(Boolean);
+      const saved = values.length > 0 && (!item.valid || values.some(value => item.valid(value)));
       if (!saved) {
         lines.push(item.name + '：未获取过');
         continue;
