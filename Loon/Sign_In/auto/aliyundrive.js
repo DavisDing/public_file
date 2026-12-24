@@ -1,5 +1,5 @@
-// 版本：2026.12.24.3
-// 修改时间：2026-12-24 11:12 +08:00
+// 版本：2026.12.24.5
+// 修改时间：2026-12-24 11:31 +08:00
 // Loon Cron。阿里云盘签到，并领取当日可领取的签到奖励、任务奖励和 VIP 日奖励；不执行任务、不组队；不采集凭据。
 (function () {
   'use strict';
@@ -98,7 +98,7 @@
 
   function apiHeaders(accessToken) {
     return {
-      Authorization: 'Bearer ' + accessToken,
+      Authorization: accessToken,
       'Content-Type': 'application/json; charset=utf-8',
       'User-Agent': UA,
     };
