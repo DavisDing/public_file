@@ -12,20 +12,21 @@
 
 | 目录 | 内容 |
 | --- | --- |
-| [Config](Config/) | 通用与平台配置，包括节点筛选、策略组、代理链和全局 DNS |
-| [Rule](Rule/) | 可供独立订阅的分流规则 |
+| [Rule](Rule/) | 按业务分类的公共分流规则，目前仅预留目录 |
 | [Plugin](Plugin/) | 可安装的插件文件，复写可随插件发布 |
 | [Script](Script/) | 按功能分组的 JavaScript、使用说明及许可文件 |
 
-**当前配置文件为空，分流规则目录也仅作预留。请勿用空配置覆盖已有配置。**
-
 [Tests](Tests/) 存放离线测试和脱敏样例。[项目上下文](docs/AI_CONTEXT.md)、[需求](docs/REQUIREMENT.md)和[设计](docs/DESIGN.md)位于 `docs/`。
+
+## 客户端配置
+
+直接在 Loon 中维护节点订阅、节点筛选、策略组、代理链、DNS 和其他全局设置。仓库不提供整份托管配置。
+
+公共规则发布后，在 Loon 中按需订阅对应的规则文件并选择策略组。后续更新该订阅即可获取规则变更。个人域名、NAS 地址和公司内部域名或 IP 直接写入客户端本地规则，不提交到公共规则文件。
 
 ## 旧订阅迁移
 
-新安装请使用 [Plugin/SignInAuto.plugin](Plugin/SignInAuto.plugin)。旧版 [插件地址](Sign_In/auto/SignInAuto.plugin) 仍提供相同内容。若已订阅旧地址，发布后请先在 Loon 中更新插件，使其使用新脚本地址。若客户端仍引用原路径，请改订新地址，并停用旧实例，避免重复执行。单独订阅旧 JS 的用户需将脚本路径从 `Sign_In/auto/` 改为 `Script/SignIn/`。
-
-`Sign_In/` 仅用于兼容旧链接，同时保留 [Get_Cookie.conf](Sign_In/Get_Cookie.conf)、[Sign_In.conf](Sign_In/Sign_In.conf) 和 [历史帮助](Sign_In/Sign_In_Help.md)。
+如果仍在使用 `Sign_In/auto/` 下的旧入口，请改订 [Plugin/SignInAuto.plugin](Plugin/SignInAuto.plugin)，并停用旧实例，避免重复执行。单独引用旧 JS 的用户请改用 [Script/SignIn/](Script/SignIn/) 下的脚本。
 
 ## 维护与发布
 
