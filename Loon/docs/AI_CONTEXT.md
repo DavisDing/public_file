@@ -33,3 +33,7 @@ B站直播签到活动已下线，自动签到中已移除该功能：没有直�
 在 `Loon/` 目录运行 `node --test Tests/*.test.js` 验证签到和 DNS 测速离线逻辑。测试不联网、不使用真实账号，也不代表 iOS、macOS、tvOS Loon 客户端验收。凭据、Cookie、Token、userHash、请求头和原始响应不得写入仓库或日志。
 
 语法参考 [Loon 官方文档](https://nsloon.app/docs/intro)。涉及平台差异时分别核对客户端支持情况。
+
+## 去广告补充
+
+[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 是独立补充插件，需与原去广告插件同时启用。依据 Loon 请求记录补充：汽水音乐新主机 `api5-hl.qishui.com` 的广告接口；航旅纵横的 `https` native 接口（修正 `^http?://` 正则并补 `umestartup`、`umerp`、`umehome`）。航旅脚本 [umetrip-native.js](../Script/AdBlockSupplement/umetrip-native.js) 沿用原插件的 `rpid` 判断。番茄小说正文广告需要响应改写，不在本插件内。离线测试为 `Tests/adblock-supplement.test.js`，真机 MITM 与 App 行为未验收。

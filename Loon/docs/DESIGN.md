@@ -23,3 +23,7 @@
 Loon 插件参数控件是静态配置，脚本没有回写控件文字的接口，因此不把登录态状态伪装成插件参数。插件提供一个 `generic` 通用脚本 `login-status.js`：手动运行时显示五个平台的保存状态、采集时间，并联网检查有效性，区分“有效”“已失效”“暂时无法判断”“未保存”。`check_auto_refresh` 开关默认关闭，仅控制阿里云盘在检查时是否刷新并轮换 refresh token；`login-status.js` 对其余平台只做只读验证，B站签到任务中的按需刷新不受该开关控制。网络错误、HTTP 412 和风控响应只标为暂时无法判断，不误报失效，也不输出凭据。五个采集脚本只在凭据首次保存或变化时更新各自的时间戳。所有自动脚本头部写有版本和修改时间，插件 `#!desc` 显示版本，供更新后核对。
 
 `$httpClient` 调用和响应状态通过本地测试替身验证；通知只写固定说明、状态码与计数，不包含服务端自由文本。只读状态查询遇到瞬时网络错误或 429/5xx 时最多重试一次，签到和领取等写操作不自动重试。登录态保存键为本机 Loon 持久化存储，不属于仓库配置。客户端证书、MitM 和实际账号结果需要在 iOS、macOS、tvOS 上分别验收。
+
+## 去广告补充
+
+[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 只补原插件未覆盖的域名与规则：MITM hostname、URL-REGEX REJECT、汽水音乐的 Rewrite，以及航旅纵横的 response 脚本。脚本沿用原插件的 `rpid` 判断；不写 `[General]`、不改 DNS、无定时任务。番茄正文广告需要响应改写，暂未实现。详见[说明](../Script/AdBlockSupplement/README.md)。

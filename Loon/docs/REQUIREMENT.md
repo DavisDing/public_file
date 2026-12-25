@@ -36,3 +36,7 @@ iOS（iPhone/iPad）优先于 macOS，macOS 优先于 tvOS，其中 iOS 是最�
 ## 待确认
 
 NEEDS_CONFIRMATION — 各平台的具体功能、默认策略和验收条件尚未确定。
+
+## 去广告补充
+
+针对已启用的原去广告插件漏拦截，另建独立补充插件，不改原插件：汽水音乐补 `api5-hl.qishui.com` 新主机，航旅纵横修正 `https` 规则并补 `umestartup`、`umerp`、`umehome`。番茄小说正文广告需要响应改写，暂不在补充插件内。
