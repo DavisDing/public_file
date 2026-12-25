@@ -15,6 +15,7 @@
 
 ## 变更记录
 
+- **v2026.12.26.3**：航旅开屏实际显示「2026年度飞行报告」，说明来源可能是运营活动接口或素材，而不是 native 接口。临时把 `opactivity.umetrip.com`、`static.umetrip.com`、`oss.umetrip.com`、`appmsg.umetrip.com`、`memberequity.umetrip.com` 加入 MITM 以从请求记录查看 URL，定位后再收紧规则。
 - **v2026.12.26.2**：插件改为通用名「去广告补充规则」。真机反馈航旅 response 脚本报 `ReferenceError: Can't find variable: $request`，先移除对 `umehome`／`umerp` 的 response 脚本及对应 MITM 主机，只保留 https 的 `URL-REGEX` `REJECT`。此前记录显示 `umehome.umetrip.com/gateway/api/umetrip/native`（`rpid: 1000002`）被改成了 404，而该响应约 14.6 KB、疑似首页数据，也一并回退。
 - **v2026.12.26.1**：初版。
 

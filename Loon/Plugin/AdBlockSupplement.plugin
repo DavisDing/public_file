@@ -1,5 +1,5 @@
 #!name = 去广告补充规则
-#!desc = v2026.12.26.2 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
+#!desc = v2026.12.26.3 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
 #!author = DavisDing
 #!date = 2026-12-26
 #!system = iOS,iPadOS,macOS,tvOS
@@ -23,4 +23,4 @@ request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/treasure\/entrance\
 request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/listen-video\/reminder(?:\?|$)/i then reject_dict(200)
 
 [Mitm]
-hostname = api5-hl.qishui.com, discardrp.umetrip.com, umestartup.umetrip.com
+hostname = api5-hl.qishui.com, discardrp.umetrip.com, umestartup.umetrip.com, opactivity.umetrip.com, static.umetrip.com, oss.umetrip.com, appmsg.umetrip.com, memberequity.umetrip.com
