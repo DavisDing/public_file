@@ -1,5 +1,5 @@
 #!name = DNS 质量检测助手
-#!desc = v2026.12.25.4 网络变化稳定 15 秒后测速，完成即停止。每轮查询 3 个公开域名，对比当前配置、系统和公共 DNS。通知显示最快和当前耗时，执行日志列出 8 组详情。日志和 CSV 文本显示编号与 Wi-Fi 名称，不生成文件。清理需在 30 秒内再次运行。不会修改 DNS。
+#!desc = v2026.12.25.6 网络变化稳定 15 秒后测速，完成即停止。可选自动加测 Cloudflare 和 Google DoH，默认关闭。手动可选国际域名、国际 DNS 和两个自定义解析地址。记录编号与 Wi-Fi 名称，不生成 CSV 文件。不会修改 DNS。
 #!author = DavisDing
 #!date = 2026-12-25
 #!system = iOS,iPadOS,macOS,tvOS
@@ -8,11 +8,17 @@
 
 [Argument]
 auto_enabled = switch,true,type=boolean,tag=网络切换时测速,desc=同一网络连续事件合并。关闭后仍可手动测速
-rounds = select,1,2,type=number,tag=每次测速轮数,desc=每轮 24 次查询。第二轮使用不同域名。没有定时任务
+rounds = select,1,2,type=number,tag=每次测速轮数,desc=每轮基础 24 次查询。第二轮使用不同域名。没有定时任务
 notify_auto = switch,false,type=boolean,tag=自动测速完成通知,desc=默认静默保存。手动测速始终显示结果
+auto_extra_public = switch,false,type=boolean,tag=自动加测国际 DNS,desc=网络切换时额外测试 Cloudflare 和 Google DoH，每轮增加 6 次查询。默认关闭
+
+sample_set = select,"国内","国际",type=string,tag=手动测速域名,desc=切换样本后运行立即测 DNS。自动测速固定使用国内样本
+extra_public = switch,false,type=boolean,tag=手动加测国际 DNS,desc=加测 Cloudflare 和 Google 的 DoH。仅用于测速
+custom_1 = input,"",type=string,tag=手动加测 DNS 1,desc=可留空。填单个 DNS 服务地址（IP、https://、h3:// 或 quic://）。不要填订阅管理链接
+custom_2 = input,"",type=string,tag=手动加测 DNS 2,desc=同上。报告按栏位显示，地址只在插件参数中填写
 
 [Script]
-network-changed then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.4", {${auto_enabled}, ${rounds}, ${notify_auto}}) with enable=${auto_enabled}, tag="网络切换测 DNS", timeout=120
-generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.4", {${rounds}}) with tag="立即测 DNS", timeout=120
-generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.4", "export") with tag="查看并导出 DNS 报告", timeout=10
-generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.4", "clear") with tag="清理 DNS 测速记录", timeout=10
+network-changed then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.6", {${auto_enabled}, ${rounds}, ${notify_auto}, ${auto_extra_public}}) with enable=${auto_enabled}, tag="网络切换测 DNS", timeout=120
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.6", {${rounds}, ${sample_set}, ${extra_public}, ${custom_1}, ${custom_2}}) with tag="立即测 DNS", timeout=120
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.6", "export") with tag="查看并导出 DNS 报告", timeout=10
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.6", "clear") with tag="清理 DNS 测速记录", timeout=10

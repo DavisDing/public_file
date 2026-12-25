@@ -16,6 +16,8 @@ Loon 客户端维护实际配置。仓库不生成、托管或同步整份配置
 
 ## DNS 质量检测
 
+自动测速默认保留基础八组。开启「自动加测国际 DNS」后，额外测试 Cloudflare 与 Google DoH，仍使用国内样本。手动可独立选择国内或国际域名、Cloudflare 与 Google DoH 以及两个本机自定义 DNS 端点。历史和 CSV 按栏位及协议标记，地址只在客户端参数中填写。
+
 [DNSQuality.plugin](../Plugin/DNSQuality.plugin) 通过网络变化事件和通用脚本调用 [DNS 测速与报告](../Script/DNSQuality/README.md)，要求 Loon Build 988+。默认一轮，可选两轮，无周期测速。结果仅在 Loon 本机存储，手动结果及执行日志显示网络编号和可识别的 SSID。CSV 文本附加 ssid 列，未知时留空，不生成文件。手动清理需 30 秒内再次运行，保留编号和名称。客户端继续维护真实 DNS 和内网映射。插件不修改配置或上传结果。
 
 ## 后台自动签到

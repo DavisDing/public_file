@@ -295,3 +295,101 @@ test('新增历史取消清理确认，写入失败不报成功，清理使待�
   assert.equal(pending.calls.length, 0);
   assert.deepEqual(cleared.runs(), []);
 });
+
+test('手动扩展只使用所选样本，故障单列且不输出自定义地址或错误原文', async () => {
+  const endpoint = 'https://test.invalid/dns-query/PRIVATE_ID?key=PRIVATE_KEY';
+  const r = await run({ rounds: 2, sample_set: '国际', extra_public: true,
+    custom_1: endpoint, custom_2: 'quic://dns.example:853' }, {
+    respond(q, reply) {
+      if (q.server === endpoint) return reply({ code: 'TIMEOUT', message: endpoint });
+      queueMicrotask(() => reply(null));
+    }
+  });
+  assert.equal(r.calls.length, 72);
+  assert.equal(r.peak(), 3);
+  assert.equal(r.calls.filter(q => q.server === endpoint && q.protocol === 'doh').length, 6);
+  assert.equal(r.calls.filter(q => q.server === 'quic://dns.example:853' && q.protocol === 'quic').length, 6);
+  assert.deepEqual([...new Set(r.calls.map(q => q.domain))],
+    ['github.com','www.wikipedia.org','www.microsoft.com','www.mozilla.org','www.apple.com','www.amazon.com']);
+  assert.match(r.logs[0], /国际样本/);
+  assert.match(r.logs[0], /自定义 1 DoH  无成功响应  0\/6/);
+  assert.match(r.logs[0], /成功 66\/72/);
+  const rep = await run('export', { store: r.store });
+  assert.match(rep.logs[0], /sample_set,Cloudflare DoH,Google DoH,自定义 1 DoH,自定义 2 DoQ,ssid/);
+  assert.doesNotMatch(JSON.stringify([r.store,r.logs,r.done,r.notices,rep.logs]), /PRIVATE_ID|PRIVATE_KEY|test\.invalid|dns\.example/);
+});
+
+test('自动路径保持基础开销，旧记录可与不同手动栏位同时导出且列对齐', async () => {
+  const store = {};
+  const a = await run({ ...auto, sample_set:'国际', extra_public:true, custom_1:'1.1.1.1' }, {store});
+  assert.equal(a.calls.length, 24);
+  assert.ok(a.calls.every(q => q.server !== '1.1.1.1' && !q.domain.includes('github')));
+  const old = JSON.parse(store[historyKey]);
+  delete old.runs[0].extra;
+  delete old.runs[0].international;
+  store[historyKey] = JSON.stringify(old);
+  const b = await run({ rounds:1, custom_1:'[2001:db8::1]:53' }, {store});
+  assert.equal(b.calls.filter(q => q.server === '[2001:db8::1]:53' && q.protocol === 'udp').length, 3);
+  const c = await run({ rounds:1, sample_set:'国际', custom_1:'', custom_2:'h3://example.test/dns-query' }, {store});
+  assert.equal(c.calls.filter(q => q.protocol === 'doh3').length, 6);
+  const report = await run('export', {store});
+  const csv = report.logs[0].split('--- CSV 开始 ---\n')[1].split('\n').slice(1,5).map(line => line.split(','));
+  assert.deepEqual(csv.map(row => row.slice(12,15)), [
+    ['sample_set','自定义 2 DoH3','自定义 1 UDP'], ['国际','0 0 0',''], ['国内','','0 0 0'], ['国内','','']
+  ]);
+  assert.equal(report.calls.length, 0);
+  assert.equal(report.runs().length, 3);
+});
+
+test('自动加测国际 DNS 开关默认关闭，开启后每轮只增加 Cloudflare 和 Google DoH', async () => {
+  assert.match(plugin, /^auto_extra_public = switch,false,type=boolean,/m);
+  assert.match(plugin, /^network-changed .*\$\{auto_extra_public\}/m);
+  assert.doesNotMatch(plugin, /^generic .*\$\{auto_extra_public\}/m);
+  const baseline = await run(auto);
+  assert.equal(baseline.calls.length, 24);
+  assert.equal(baseline.runs()[0].extra.length, 0);
+
+  const enabled = await run({ ...auto, auto_extra_public: true });
+  assert.equal(enabled.calls.length, 30);
+  assert.equal(enabled.peak(), 3);
+  assert.deepEqual(enabled.runs()[0].extra.map(x => x.name), ['Cloudflare DoH', 'Google DoH']);
+  assert.ok(enabled.calls.filter(q => q.server === 'https://cloudflare-dns.com/dns-query').length === 3);
+  assert.ok(enabled.calls.filter(q => q.server === 'https://dns.google/dns-query').length === 3);
+  assert.ok(enabled.calls.every(q => !q.domain.includes('github') && !q.domain.includes('wikipedia')));
+  const twoRounds = await run({ ...auto, rounds: 2, auto_extra_public: true });
+  assert.equal(twoRounds.calls.length, 60);
+  assert.ok(twoRounds.runs()[0].extra.every(x => x.samples.length === 6));
+});
+
+test('国际 DNS 超时单独记录，自动与手动开关独立，导出未测项留空', async () => {
+  const store = {};
+  const r = await run({ ...auto, auto_extra_public: true, custom_1: 'invalid', sample_set: '国际' }, {
+    store, respond(q, reply) {
+      reply(q.server === 'https://dns.google/dns-query' ? { code: 'TIMEOUT' } : null);
+    }
+  });
+  assert.match(r.logs[0], /成功 27\/30/);
+  assert.equal((await run({ ...auto, auto_extra_public: true }, { store })).calls.length, 0);
+  assert.equal((await run({ rounds: 1, auto_extra_public: true }, { store })).calls.length, 24);
+  const report = await run('export', { store });
+  assert.match(report.logs[0], /,auto,1,.*国内,0 0 0,-2 -2 -2,/);
+  assert.match(report.logs[0], /,manual,1,.*国内,,,/);
+});
+
+test('无效协议、错误端口、重复目标和损坏的扩展数据均安全停止', async () => {
+  for (const val of ['http://example.test/dns-query', '999.0.0.1', '1.2.3.4:65536',
+    'https://user@example.test/dns-query', 'quic://foo.test/path', '223.5.5.5',
+    'https://dns.google/dns-query', 'https://dns.example/PRIVATE\narg','[::1::2]']) {
+    const result = await run({rounds:1, extra_public:true, custom_1:val});
+    assert.equal(result.calls.length, 0);
+    assert.match(result.done[0].title, /未测速/);
+    assert.doesNotMatch(result.logs[0], /PRIVATE/);
+  }
+  const { store } = await run({ rounds:1, custom_1:'1.1.1.1' });
+  const db = JSON.parse(store[historyKey]);
+  db.runs[0].extra[0].name = 'PRIVATE';
+  store[historyKey] = JSON.stringify(db);
+  const rep = await run('export', {store});
+  assert.match(rep.done[0].title, /未能完成/);
+  assert.doesNotMatch(rep.logs[0], /PRIVATE/);
+});
