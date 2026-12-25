@@ -15,13 +15,14 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function start(arg, opts = {}) {
   const store = opts.store || {};
-  const calls = [], notices = [], done = [], timers = [];
+  const calls = [], notices = [], done = [], timers = [], logs = [];
   let pending = 0, peak = 0;
   class Clock extends Date {
     static now() { return opts.time || 1800000000000; }
   }
   const env = {
     Date: Clock, $argument: arg,
+    console: { log(value) { logs.push(value); } },
     $config: { getConfig: () => JSON.stringify({ ssid: opts.ssid === undefined ? network : opts.ssid }) },
     $persistentStore: {
       read: k => store[k],
@@ -49,7 +50,7 @@ function start(arg, opts = {}) {
     $done(result) { done.push(result); }
   };
   runInNewContext(script, env, { timeout: 500 });
-  return { store, calls, notices, timers, done, peak: () => peak, runs: () => JSON.parse(store[historyKey]).runs };
+  return { store, calls, notices, done, timers, logs, peak: () => peak, runs: () => JSON.parse(store[historyKey]).runs };
 }
 
 async function run(arg, options) {
@@ -62,13 +63,15 @@ async function run(arg, options) {
 
 test('插件仅监听网络变化和手动入口，默认一轮，无定时、改写或 HTTP 上传', () => {
   assert.equal((plugin.match(/^network-changed /gm) || []).length, 1);
-  assert.equal((plugin.match(/^generic /gm) || []).length, 3);
+  assert.equal((plugin.match(/^generic /gm) || []).length, 2);
+  assert.match(plugin, /"export".*查看并导出 DNS 报告/);
+  assert.doesNotMatch(plugin, /"report"/);
   assert.match(plugin, /rounds = select,1,2,type=number/);
   assert.match(plugin, /enable=\$\{auto_enabled\}/);
   assert.doesNotMatch(plugin, /^(cron|\[(Host|General|Mitm|Rule)\])/im);
-  assert.doesNotMatch(script, /\$httpClient|\$config\.set|console\.|\.remove\(/);
+  assert.doesNotMatch(script, /\$httpClient|\$config\.set|\.remove\(/);
   const urls = [...plugin.matchAll(/script\("([^"]+)"/g)].map(m => m[1]);
-  assert.equal(urls.length, 4);
+  assert.equal(urls.length, 3);
   for (const url of urls) {
     const path = new URL(url);
     assert.equal(path.pathname, '/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js');
@@ -89,6 +92,7 @@ test('连续事件只运行最后一次，默认静默，手动测速和切换�
   assert.equal(b.done.length, 1);
   assert.equal(b.peak(), 3);
   assert.equal(b.notices.length, 0);
+  assert.match(b.logs.join(''), /阿里 DoQ/);
   assert.equal((await run(auto, { store })).calls.length, 0);
   assert.equal((await run({ rounds: 1 }, { store })).calls.length, 24);
   const other = await run({ ...auto, notify_auto: true }, { store, ssid: 'SECOND_PRIVATE' });
@@ -123,7 +127,9 @@ test('不把缓存、超时、空响应、CNAME、协议不符或错误当作成
   }});
   assert.deepEqual(r.runs()[0].rows.map(row => row[0]), [-1,-2,-3,0,-3,-3,-3,-3]);
   assert.match(r.done[0].content, /完整样本不足/);
-  assert.doesNotMatch(JSON.stringify([r.notices, r.store]), /PRIVATE_WIFI|2001:db8/);
+  assert.match(r.logs[0], /当前配置  全部缓存/);
+  assert.match(r.logs[0], /系统  无成功响应  0\/3  \[超时 \/ 超时 \/ 超时\]/);
+  assert.doesNotMatch(JSON.stringify([r.notices, r.store, r.logs]), /PRIVATE_WIFI|2001:db8/);
 });
 
 test('汇总显示中位数，慢但完整的样本优于不完整样本', async () => {
@@ -136,7 +142,11 @@ test('汇总显示中位数，慢但完整的样本优于不完整样本', async
     reply(null);
   };
   const r = await run({ rounds: 1 }, opts);
-  assert.match(r.done[0].content, /最快 · 当前配置\n/);
+  assert.match(r.notices[0][0], /最快 · 当前配置 30 ms/);
+  assert.match(r.notices[0][1], /当前配置 30 ms · 成功 18\/24/);
+  assert.equal(r.notices[0].length, 3);
+  assert.ok(r.notices[0].every(s => !s.includes('\n')));
+  assert.match(r.logs[0], /当前配置  30 ms  3\/3  \[400 \/ 20 \/ 30\]/);
   assert.match(r.done[0].content, /当前配置  30 ms/);
 });
 
@@ -147,12 +157,17 @@ test('报告和导出不联网，最多十次且不暴露名称、散列字段�
   const report = await run('report', { store });
   assert.equal(report.calls.length, 0);
   assert.equal(report.notices[0].length, 3);
-  assert.match(report.done[0].title, /网络 1/);
-  const r = await run('export', { store });
+  assert.match(report.done[0].content, /当前为网络 1/);
+  assert.doesNotMatch(report.logs[0], /CSV 开始/);
+  const r = await run('export', { store, noNotify: true });
   assert.equal(r.calls.length, 0);
-  assert.equal(r.done[0].content, r.notices[0][3].clipboard);
-  assert.equal(r.done[0].content.split('\n').length, 12);
-  assert.doesNotMatch(JSON.stringify([r.done, r.notices]), /PRIVATE_WIFI|2001:db8|seed|ssid|www\.|https:|223\.5/);
+  assert.ok(r.logs[0].includes(r.done[0].content));
+  const [details, csv] = r.logs[0].split('--- CSV 开始 ---\n');
+  assert.match(details, /共 11 次 · 最近 10 次/);
+  assert.equal((details.match(/  3\/3  \[/g) || []).length, 8);
+  assert.match(csv, /\n--- CSV 结束 ---$/);
+  assert.equal(csv.split('\n--- CSV 结束 ---')[0].split('\n').length, 12);
+  assert.doesNotMatch(JSON.stringify([r.done, r.notices, r.logs]), /PRIVATE_WIFI|2001:db8|seed|ssid|www\.|https:|223\.5/);
   assert.equal(r.runs()[0].id, 0);
   await run('report', { store, time: 1800000000000 + 31 * 86400000 });
   assert.equal(r.runs().length, 0);

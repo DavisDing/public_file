@@ -1,5 +1,5 @@
-// 版本：2026.12.25.1
-// 修改时间：2026-12-25 11:26 +08:00
+// 版本：2026.12.25.2
+// 修改时间：2026-12-25 15:27 +08:00
 // Loon Build 988+。只查询固定公开域名，不更改解析或路由。
 (function () {
   'use strict';
@@ -24,13 +24,15 @@
   const automatic = !!arg && typeof arg === 'object' && 'auto_enabled' in arg;
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-  function show(title, content, clipboard) {
+  // Loon 的执行记录展示 console 输出，通知和 $done 返回值不能替代日志。
+  function show(title, content, options = {}) {
+    const { headline = 'DNS 质量检测', message = content } = options;
+    try { console.log('[DNS 质量检测] ' + title + '\n' + content); } catch { /* 仍可发通知 */ }
     if (automatic && !arg.notify_auto) return;
     try {
-      if (clipboard) $notification.post('DNS 质量检测', title, content, { clipboard });
-      else $notification.post('DNS 质量检测', title, content);
-    } catch { /* 手动入口仍返回文本 */ }
-    if (!automatic) return { title, content: clipboard || content };
+      $notification.post(headline, title, message);
+    } catch { /* 仍可查看执行日志 */ }
+    if (!automatic) return { title, content };
   }
 
   function read(key, fallback) {
@@ -102,42 +104,66 @@
       const median = ok ? (times[mid] + times[ok - 1 - mid]) / 2 : null;
       const cached = row.filter(t => t === -1).length;
       const failures = row.length - cached - ok;
-      return { name: TARGETS[index][0], ok, median, cached, failures };
+      return { name: TARGETS[index][0], index, ok, median, cached, failures };
     }).sort((a, b) => a.failures - b.failures || b.ok - a.ok || a.median - b.median);
   }
 
   const label = run => run.id ? '网络 ' + run.id : '未识别网络';
-  function summary(run) {
+  const time = run => new Date(run.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  const sample = n => n === -1 ? '缓存' : n === -2 ? '超时' : n === -3 ? '失败' : n;
+  const latency = s => s.ok ? s.median + ' ms' : s.failures ? '无成功响应' : '全部缓存';
+
+  function fastest(list) {
+    const complete = list.filter(s => !s.failures && !s.cached);
+    return complete.length > 1 ? complete[0].name + ' ' + latency(complete[0]) : '';
+  }
+
+  function display(run, historyText, csv) {
     const list = stats(run);
-    const eligible = list.filter(s => !s.failures && !s.cached);
-    const headline = eligible.length > 1 ? '本次最快 · ' + eligible[0].name : '完整样本不足，暂不推荐';
-    const lines = list.map(s => s.name + '  ' + (s.ok ? s.median + ' ms' : '—') +
-      (s.ok + s.failures ? '  ' + s.ok + '/' + (s.ok + s.failures) : '') + (s.cached ? '  缓存 ' + s.cached : ''));
-    return headline + '\n中位耗时 · 成功/非缓存查询\n' + lines.join('\n');
+    const best = fastest(list);
+    const active = list.find(s => s.index === 0);
+    const ok = list.reduce((sum, s) => sum + s.ok, 0);
+    const cached = list.reduce((sum, s) => sum + s.cached, 0);
+    const total = list.reduce((sum, s) => sum + s.ok + s.failures, 0);
+    const counts = (total ? '成功 ' + ok + '/' + total : '无非缓存样本') + (cached ? ' · 缓存 ' + cached : '');
+    const heading = (historyText ? '最近' : '本次') + (best ? '最快 · ' + best : '完整样本不足');
+    const current = '当前配置 ' + latency(active);
+    const lines = [
+      time(run) + ' · ' + label(run) + ' · ' + (run.auto ? '自动' : '手动') + ' ' + run.rounds + ' 轮',
+      heading + ' · ' + counts,
+      '',
+      '中位耗时 · 成功/非缓存查询 · 各次采样（ms）'
+    ];
+    for (const s of list) {
+      const ratio = s.ok + s.failures ? s.ok + '/' + (s.ok + s.failures) : '—';
+      lines.push(s.name + '  ' + latency(s) + '  ' + ratio + '  [' + run.rows[s.index].map(sample).join(' / ') + ']');
+    }
+    if (historyText) lines.push('', historyText);
+    if (csv) lines.push('', '--- CSV 开始 ---', csv, '--- CSV 结束 ---');
+    return show(current + ' · ' + counts, lines.join('\n'), {
+      headline: 'DNS ' + heading,
+      message: label(run) + (csv ? ' · 在插件脚本输出中复制 CSV' : ' · ' + run.rounds + ' 轮 · 详情见日志')
+    });
   }
 
   function report(db) {
     if (!db.runs.length) return show('暂无记录', '请先运行「立即测 DNS」');
-    const recent = db.runs.slice().reverse();
-    if (arg === 'export') {
-      const csv = ['# DNSQuality v1 | ms in query order | -1 cache, -2 timeout, -3 failure | unknown networks may differ',
-        ['utc_hour', 'network', 'trigger', 'rounds', ...TARGETS.map(t => t[0])].join(',')];
-      for (const run of recent.slice(0, 10)) {
-        csv.push([new Date(run.at).toISOString().slice(0, 13), run.id || 'unknown',
-          run.auto ? 'auto' : 'manual', run.rounds, ...run.rows.map(row => row.join(' '))].join(','));
-      }
-      return show('点击通知复制最近 ' + (csv.length - 2) + ' 次摘要', '包含 UTC 小时、网络编号及采样结果。粘贴前请检查内容。', csv.join('\n'));
-    }
+    const recent = db.runs.slice(-10).reverse();
     const current = networkKey(ssid(), db.seed);
-    const last = recent[0];
-    const now = current && recent.find(r => r.key === current);
-    const heading = now ? '当前为' + label(now) : current ? '当前网络暂无记录' : '当前网络未识别';
-    const lines = recent.slice(0, 6).map(r => {
-      const best = stats(r).filter(s => !s.failures && !s.cached);
-      return new Date(r.at).toISOString().slice(5, 16).replace('T', ' ') + 'Z ' + label(r) + ' ' +
-        (best.length > 1 ? best[0].name + ' ' + best[0].median + ' ms' : '样本不足');
-    });
-    return show(heading + ' · 共 ' + recent.length + ' 次', '最近一次 · ' + label(last) + '\n' + summary(last) + '\n' + lines.join('\n'));
+    const now = current && db.runs.find(r => r.key === current);
+    const network = now ? '当前为' + label(now) : current ? '当前网络暂无记录' : '当前网络未识别';
+    const lines = [network + ' · 共 ' + db.runs.length + ' 次 · 最近 ' + recent.length + ' 次'];
+    const csv = ['# DNSQuality v1 | ms in query order | -1 cache, -2 timeout, -3 failure | unknown networks may differ',
+      ['utc_hour', 'network', 'trigger', 'rounds', ...TARGETS.map(t => t[0])].join(',')];
+    for (const run of recent) {
+      const list = stats(run);
+      lines.push(time(run) + ' · ' + label(run) + ' · ' + (fastest(list) || '完整样本不足') +
+        ' · 当前配置 ' + latency(list.find(s => s.index === 0)));
+      csv.push([new Date(run.at).toISOString().slice(0, 13), run.id || 'unknown',
+        run.auto ? 'auto' : 'manual', run.rounds, ...run.rows.map(row => row.join(' '))].join(','));
+    }
+    // 兼容旧版 report 只读入口，新版合并入口沿用 export。
+    return display(recent[0], lines.join('\n'), arg === 'export' ? csv.join('\n') : undefined);
   }
 
   async function run() {
@@ -184,7 +210,7 @@
     }
     db.runs = db.runs.slice(-59).concat(result);
     write(HISTORY, db);
-    return show(label(result) + ' · ' + arg.rounds + ' 轮', summary(result));
+    return display(result);
   }
 
   let finished = false;

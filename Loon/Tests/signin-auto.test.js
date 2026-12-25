@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const AUTO = join(__dirname, '../Script/SignIn');
 const read = name => readFileSync(join(AUTO, name), 'utf8');
 const pluginRaw = readFileSync(join(__dirname, '../Plugin/SignInAuto.plugin'), 'utf8');
-const plugin = pluginRaw.replace(/\?v=2026\.12\.25\.1/g, '');
+const plugin = pluginRaw.replace(/\?v=2026\.12\.25\.2/g, '');
 const sources = {
   bilibili: read('bilibili.js'),
   ithome: read('ithome.js'),
@@ -62,11 +62,13 @@ async function run(service, options = {}) {
     $httpClient: {
       get(req, callback) {
         const response = request('GET', req);
-        callback(response.error || null, response.status ? { status: response.status } : null, response.body || '');
+        callback(response.error || null,
+          response.status ? { status: response.status, headers: response.headers || {} } : null, response.body || '');
       },
       post(req, callback) {
         const response = request('POST', req);
-        callback(response.error || null, response.status ? { status: response.status } : null, response.body || '');
+        callback(response.error || null,
+          response.status ? { status: response.status, headers: response.headers || {} } : null, response.body || '');
       },
     },
     $done(...args) { doneCount++; doneCalls.push(args); },
@@ -76,6 +78,9 @@ async function run(service, options = {}) {
   };
   if (Object.prototype.hasOwnProperty.call(options, 'request')) context.$request = options.request;
   if (Object.prototype.hasOwnProperty.call(options, 'response')) context.$response = options.response;
+  if (typeof options.onBiliCrypto === 'function') {
+    context.__BILI_SIGNIN_TEST__ = { capture: options.onBiliCrypto };
+  }
   runInNewContext((options.cookie ? cookieSources : sources)[service], context, { timeout: 500 });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(doneCount, 1, service + ' must finish exactly once');
@@ -105,6 +110,65 @@ function lastText(result) {
 function biliStore(cookie = 'SESSDATA=sess; bili_jct=jct; DedeUserID=42') {
   return { [BILI_COOKIE_KEY]: cookie };
 }
+
+function biliRefreshStore(cookie = 'SESSDATA=PRIVATE_BILI_OLD_SESS; bili_jct=PRIVATE_BILI_OLD_JCT; DedeUserID=42; buvid3=PRIVATE_BILI_OLD_B3; ac_time_value=PRIVATE_BILI_OLD_RT') {
+  return { [BILI_COOKIE_KEY]: cookie };
+}
+
+function biliRefreshExchange(options = {}) {
+  const counts = { info: 0, correspond: 0, refresh: 0, confirm: 0, reward: 0 };
+  const seen = { correspondPaths: [], refreshBody: '', confirmBody: '', rewardCookies: [] };
+  function http(method, req) {
+    const url = req.url;
+    if (url.startsWith('https://passport.bilibili.com/x/passport-login/web/cookie/info')) {
+      counts.info++;
+      if (options.info) return options.info(counts.info, req);
+      return json(200, { code: 0, data: { refresh: true } });
+    }
+    if (url.startsWith('https://www.bilibili.com/correspond/1/')) {
+      counts.correspond++;
+      seen.correspondPaths.push(url);
+      if (options.correspond) return options.correspond(counts.correspond, req);
+      return json(200, '<html><body><div id="1-name">PRIVATE_BILI_REFRESH_CSRF</div></body></html>');
+    }
+    if (url === 'https://passport.bilibili.com/x/passport-login/web/cookie/refresh') {
+      counts.refresh++;
+      seen.refreshBody = req.body;
+      if (options.refresh) return options.refresh(counts.refresh, req);
+      return {
+        status: 200,
+        headers: { 'set-cookie': [
+          'SESSDATA=PRIVATE_BILI_NEW_SESS; Path=/; Domain=.bilibili.com; HttpOnly',
+          'bili_jct=PRIVATE_BILI_NEW_JCT; Path=/; Domain=.bilibili.com',
+          'DedeUserID=42; Path=/',
+          'DedeUserID__ckMd5=PRIVATE_BILI_NEW_CK; Path=/',
+        ] },
+        body: JSON.stringify({ code: 0, data: { refresh_token: 'PRIVATE_BILI_NEW_RT' } }),
+      };
+    }
+    if (url === 'https://passport.bilibili.com/x/passport-login/web/confirm/refresh') {
+      counts.confirm++;
+      seen.confirmBody = req.body;
+      if (options.confirm) return options.confirm(counts.confirm, req);
+      return json(200, { code: 0, data: null });
+    }
+    if (url.endsWith('/x/member/web/exp/reward')) {
+      counts.reward++;
+      seen.rewardCookies.push(req.headers.Cookie);
+      if (options.reward) return options.reward(counts.reward, req);
+      return json(200, { code: 0, data: { login: true } });
+    }
+    if (options.other) return options.other(method, req, counts);
+    throw new Error('unexpected request ' + url);
+  }
+  return { http, counts, seen };
+}
+
+const BILI_REFRESH_SECRETS = [
+  'PRIVATE_BILI_OLD_SESS', 'PRIVATE_BILI_OLD_JCT', 'PRIVATE_BILI_OLD_RT', 'PRIVATE_BILI_OLD_B3',
+  'PRIVATE_BILI_REFRESH_CSRF', 'PRIVATE_BILI_NEW_SESS', 'PRIVATE_BILI_NEW_JCT', 'PRIVATE_BILI_NEW_RT',
+  'PRIVATE_BILI_NEW_CK',
+];
 
 function pddStore(overrides = {}) {
   const state = Object.assign({
@@ -157,8 +221,8 @@ test('插件的 12 处 Raw 引用与 Script/SignIn 下的脚本一一核对', ()
 });
 
 test('单插件含六条签到任务、五条受采集开关控制的窄 URL 规则，并声明 Argument 与 MITM', () => {
-  assert.match(plugin, /^#!desc = v2026\.12\.25\.1 /m);
-  assert.equal((pluginRaw.match(/\?v=2026\.12\.25\.1/g) || []).length, 12);
+  assert.match(plugin, /^#!desc = v2026\.12\.25\.2 /m);
+  assert.equal((pluginRaw.match(/\?v=2026\.12\.25\.2/g) || []).length, 12);
   const crons = plugin.split(/\r?\n/).filter(line => line.startsWith('cron '));
   assert.equal(crons.length, 6);
   const expected = [
@@ -212,7 +276,7 @@ test('自动签到脚本头部包含可核对的版本与修改时间', () => {
   const all = [...Object.values(sources), ...Object.values(cookieSources)];
   assert.equal(all.length, 11);
   for (const source of all) {
-    assert.match(source, /^\/\/ 版本：2026\.12\.25\.1\n\/\/ 修改时间：2026-12-25 10:33 \+08:00/);
+    assert.match(source, /^\/\/ 版本：2026\.12\.25\.2\n\/\/ 修改时间：2026-12-25 15:41 \+08:00/);
   }
 });
 
@@ -227,11 +291,13 @@ test('实现不包含非目标动作、凭据回显或组队入口', () => {
 });
 
 test('B站登录态采集只保留白名单字段，失败不覆盖，重复采集不刷通知', async () => {
-  const cookie = 'foo=drop; SESSDATA=sess; bili_jct=jct; DedeUserID=42; STOKEN=drop; buvid3=b3';
+  const cookie = 'foo=drop; SESSDATA=sess; bili_jct=jct; DedeUserID=42; STOKEN=drop; buvid3=b3; ac_time_value=PRIVATE_BILI_CAPTURE_RT';
   const first = await run('bilibili', {
-    cookie: true, request: { headers: { cookie } }, secrets: ['SESSDATA=sess', 'bili_jct=jct', 'STOKEN=drop'],
+    cookie: true, request: { headers: { cookie } },
+    secrets: ['SESSDATA=sess', 'bili_jct=jct', 'STOKEN=drop', 'PRIVATE_BILI_CAPTURE_RT'],
   });
-  assert.equal(first.store[BILI_COOKIE_KEY], 'SESSDATA=sess; bili_jct=jct; DedeUserID=42; buvid3=b3');
+  assert.equal(first.store[BILI_COOKIE_KEY],
+    'SESSDATA=sess; bili_jct=jct; DedeUserID=42; buvid3=b3; ac_time_value=PRIVATE_BILI_CAPTURE_RT');
   assert.match(first.store['loon.signin.capturedAt.bilibili'], /^\d+$/);
   assert.equal(first.notifications[0].subtitle, '登录态已保存');
   assert.equal(first.calls.length, 0);
@@ -281,7 +347,7 @@ test('登录态状态入口显示采集时间并联网检查有效性，无凭�
   assert.match(text, /百度网盘：未保存/);
   assert.match(text, /阿里云盘：未保存/);
   assert.match(text, /拼多多：未保存/);
-  assert.match(text, /v2026\.12\.25\.1/);
+  assert.match(text, /v2026\.12\.25\.2/);
 
   const empty = await run('loginStatus', {
     argument: { check_auto_refresh: false },
@@ -493,6 +559,192 @@ test('B站主站用经验明细交叉核验登录奖励，避免 login 布尔滞
   assert.equal(result.calls.length, 2, '经验明细已到账时不再触发主页访问');
   assert.equal(result.notifications.at(-1).subtitle, '今日已登录');
   assert.match(lastText(result), /经验明细显示今日登录奖励已到账/);
+});
+
+test('B站刷新参数使用与 Node 一致的 SHA-256 和 RSA-OAEP-SHA256', async () => {
+  let api = null;
+  await run('bilibili', { argument: 'crypto-test', onBiliCrypto(value) { api = value; } });
+  assert.ok(api, '测试入口应收到纯函数');
+  for (const text of ['', 'abc', 'refresh_1766640000000']) {
+    assert.equal(Buffer.from(api.sha256(Buffer.from(text))).toString('hex'),
+      crypto.createHash('sha256').update(text).digest('hex'));
+  }
+  for (let round = 0; round < 2; round++) {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });
+    const jwk = publicKey.export({ format: 'jwk' });
+    const nHex = Buffer.from(jwk.n, 'base64url').toString('hex');
+    const exponent = BigInt('0x' + Buffer.from(jwk.e, 'base64url').toString('hex'));
+    const text = 'refresh_' + Date.now();
+    const encrypted = api.rsaOaepSha256Encrypt(Buffer.from(text), nHex, exponent);
+    assert.equal(encrypted.length, 128);
+    const decrypted = crypto.privateDecrypt({
+      key: privateKey,
+      padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
+      oaepHash: 'sha256',
+    }, Buffer.from(encrypted));
+    assert.equal(decrypted.toString(), text);
+  }
+  assert.match(api.bilibiliCorrespondPath(1766640000000), /^[0-9a-f]{256}$/);
+});
+
+test('B站Cookie按需自动刷新：检查、获取refresh_csrf、刷新并确认，保存后继续签到', async () => {
+  const flow = biliRefreshExchange();
+  const result = await run('bilibili', {
+    argument: 'home', store: biliRefreshStore(), http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 1, correspond: 1, refresh: 1, confirm: 1, reward: 1 });
+  assert.equal(result.calls.length, 5);
+  assert.match(result.calls[0].options.url,
+    /^https:\/\/passport\.bilibili\.com\/x\/passport-login\/web\/cookie\/info\?csrf=PRIVATE_BILI_OLD_JCT$/);
+  assert.match(result.calls[0].options.headers.Cookie, /ac_time_value=PRIVATE_BILI_OLD_RT/);
+  assert.match(flow.seen.correspondPaths[0], /^https:\/\/www\.bilibili\.com\/correspond\/1\/[0-9a-f]{256}$/);
+  assert.equal(flow.seen.refreshBody,
+    'csrf=PRIVATE_BILI_OLD_JCT&refresh_csrf=PRIVATE_BILI_REFRESH_CSRF&source=main_web&refresh_token=PRIVATE_BILI_OLD_RT');
+  assert.equal(flow.seen.confirmBody, 'csrf=PRIVATE_BILI_NEW_JCT&refresh_token=PRIVATE_BILI_OLD_RT');
+  for (let index = 0; index < 4; index++) {
+    assert.equal(result.calls[index].options['auto-cookie'], false);
+  }
+  assert.equal(result.store[BILI_COOKIE_KEY],
+    'SESSDATA=PRIVATE_BILI_NEW_SESS; bili_jct=PRIVATE_BILI_NEW_JCT; DedeUserID=42; '
+    + 'DedeUserID__ckMd5=PRIVATE_BILI_NEW_CK; buvid3=PRIVATE_BILI_OLD_B3; ac_time_value=PRIVATE_BILI_NEW_RT');
+  assert.doesNotMatch(result.store[BILI_COOKIE_KEY], /PRIVATE_BILI_OLD_SESS|PRIVATE_BILI_OLD_JCT|PRIVATE_BILI_OLD_RT/);
+  assert.equal(flow.seen.rewardCookies[0], result.store[BILI_COOKIE_KEY]);
+  assert.deepEqual(result.notifications.map(item => item.subtitle), ['已自动刷新', '今日已登录']);
+});
+
+test('B站Cookie无需刷新时只读检查，不改写登录态', async () => {
+  const flow = biliRefreshExchange({ info: () => json(200, { code: 0, data: { refresh: false } }) });
+  const initial = biliRefreshStore();
+  const result = await run('bilibili', {
+    argument: 'home', store: initial, http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 1, correspond: 0, refresh: 0, confirm: 0, reward: 1 });
+  assert.equal(result.calls.length, 2);
+  assert.equal(result.store[BILI_COOKIE_KEY], initial[BILI_COOKIE_KEY]);
+  assert.deepEqual(result.notifications.map(item => item.subtitle), ['今日已登录']);
+});
+
+test('B站Cookie刷新检查网络异常时重试一次，随后沿用旧登录态继续签到', async () => {
+  const flow = biliRefreshExchange({
+    info: attempt => (attempt <= 2 ? { error: 'PRIVATE_NETWORK' } : json(200, { code: 0, data: { refresh: true } })),
+  });
+  const initial = biliRefreshStore();
+  const result = await run('bilibili', {
+    argument: 'home', store: initial, http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 2, correspond: 0, refresh: 0, confirm: 0, reward: 1 });
+  assert.equal(result.calls.length, 3);
+  assert.equal(result.store[BILI_COOKIE_KEY], initial[BILI_COOKIE_KEY]);
+  assert.match(lastText(result), /自动刷新未完成/);
+  assert.match(lastText(result), /检查网络异常，继续使用现有登录态/);
+  assert.equal(result.notifications.at(-1).subtitle, '今日已登录');
+  assert.match(flow.seen.rewardCookies[0], /SESSDATA=PRIVATE_BILI_OLD_SESS/);
+});
+
+test('B站Cookie刷新参数获取异常时沿用旧登录态继续签到', async () => {
+  const flow = biliRefreshExchange({ correspond: () => ({ error: 'PRIVATE_NETWORK' }) });
+  const initial = biliRefreshStore();
+  const result = await run('bilibili', {
+    argument: 'home', store: initial, http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 1, correspond: 2, refresh: 0, confirm: 0, reward: 1 });
+  assert.equal(result.calls.length, 4);
+  assert.equal(result.store[BILI_COOKIE_KEY], initial[BILI_COOKIE_KEY]);
+  assert.match(lastText(result), /获取刷新参数时网络异常，继续使用现有登录态/);
+  assert.equal(result.notifications.at(-1).subtitle, '今日已登录');
+});
+
+test('B站Cookie刷新写请求网络异常不自动重试，本次不继续签到', async () => {
+  const flow = biliRefreshExchange({ refresh: () => ({ error: 'PRIVATE_NETWORK' }) });
+  const initial = biliRefreshStore();
+  const result = await run('bilibili', {
+    argument: 'home', store: initial, http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 1, correspond: 1, refresh: 1, confirm: 0, reward: 0 });
+  assert.equal(result.calls.length, 3);
+  assert.equal(result.store[BILI_COOKIE_KEY], initial[BILI_COOKIE_KEY]);
+  assert.equal(result.notifications.at(-1).title, 'B站主站签到');
+  assert.equal(result.notifications.at(-1).subtitle, '刷新未确认');
+  assert.match(lastText(result), /结果未确认/);
+});
+
+test('B站Cookie刷新后保存失败时不确认、不签到', async () => {
+  const flow = biliRefreshExchange();
+  const initial = biliRefreshStore();
+  const result = await run('bilibili', {
+    argument: 'home', store: initial, http: flow.http, failWrite: true, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 1, correspond: 1, refresh: 1, confirm: 0, reward: 0 });
+  assert.equal(result.calls.length, 3);
+  assert.equal(result.store[BILI_COOKIE_KEY], initial[BILI_COOKIE_KEY]);
+  assert.equal(result.notifications.at(-1).subtitle, '保存失败');
+});
+
+test('B站Cookie刷新确认失败不重试，保留新授权并继续签到', async () => {
+  const flow = biliRefreshExchange({ confirm: () => ({ error: 'PRIVATE_NETWORK' }) });
+  const result = await run('bilibili', {
+    argument: 'home', store: biliRefreshStore(), http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 1, correspond: 1, refresh: 1, confirm: 1, reward: 1 });
+  assert.equal(result.calls.length, 5);
+  assert.match(result.store[BILI_COOKIE_KEY], /ac_time_value=PRIVATE_BILI_NEW_RT$/);
+  assert.match(flow.seen.rewardCookies[0], /SESSDATA=PRIVATE_BILI_NEW_SESS/);
+  assert.deepEqual(result.notifications.map(item => item.subtitle), ['自动刷新已保存，确认未完成', '今日已登录']);
+  assert.match(lastText(result), /确认步骤网络异常/);
+});
+
+test('B站Cookie刷新检查明确登录失效时保留旧值且不继续签到', async () => {
+  const flow = biliRefreshExchange({ info: () => json(200, { code: -101 }) });
+  const initial = biliRefreshStore();
+  const result = await run('bilibili', {
+    argument: 'home', store: initial, http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.deepEqual(flow.counts, { info: 1, correspond: 0, refresh: 0, confirm: 0, reward: 0 });
+  assert.equal(result.calls.length, 1);
+  assert.equal(result.store[BILI_COOKIE_KEY], initial[BILI_COOKIE_KEY]);
+  assert.equal(result.notifications.at(-1).title, 'B站主站签到');
+  assert.equal(result.notifications.at(-1).subtitle, '登录失效');
+});
+
+test('B站Cookie刷新兼容合并为字符串的 Set-Cookie 响应头', async () => {
+  const flow = biliRefreshExchange({
+    refresh: () => ({
+      status: 200,
+      headers: { 'Set-Cookie':
+        'SESSDATA=PRIVATE_BILI_NEW_SESS; Path=/; Expires=Wed, 25 Dec 2030 08:00:00 GMT, '
+        + 'bili_jct=PRIVATE_BILI_NEW_JCT; Path=/, DedeUserID=42; Path=/, '
+        + 'DedeUserID__ckMd5=PRIVATE_BILI_NEW_CK; Path=/' },
+      body: JSON.stringify({ code: 0, data: { refresh_token: 'PRIVATE_BILI_NEW_RT' } }),
+    }),
+  });
+  const result = await run('bilibili', {
+    argument: 'home', store: biliRefreshStore(), http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.match(result.store[BILI_COOKIE_KEY], /^SESSDATA=PRIVATE_BILI_NEW_SESS;/);
+  assert.match(result.store[BILI_COOKIE_KEY], /bili_jct=PRIVATE_BILI_NEW_JCT/);
+  assert.match(result.store[BILI_COOKIE_KEY], /DedeUserID__ckMd5=PRIVATE_BILI_NEW_CK/);
+  assert.match(flow.seen.rewardCookies[0], /SESSDATA=PRIVATE_BILI_NEW_SESS/);
+});
+
+test('B站大会员任务也使用自动刷新后的新登录态', async () => {
+  const flow = biliRefreshExchange({
+    other: (_method, req) => {
+      if (req.url === 'https://api.bilibili.com/x/vip/privilege/my') {
+        return json(200, { code: 0, data: { is_vip: true, list: [{ type: 1, state: 1 }, { type: 2, state: 1 }] } });
+      }
+      throw new Error('unexpected request ' + req.url);
+    },
+  });
+  const result = await run('bilibili', {
+    argument: 'vip', store: biliRefreshStore(), http: flow.http, secrets: BILI_REFRESH_SECRETS,
+  });
+  assert.equal(flow.counts.info, 1);
+  assert.equal(flow.counts.refresh, 1);
+  assert.equal(flow.counts.confirm, 1);
+  assert.equal(flow.counts.reward, 0);
+  assert.equal(result.calls.length, 5);
+  assert.match(result.calls.at(-1).options.headers.Cookie, /SESSDATA=PRIVATE_BILI_NEW_SESS/);
+  assert.equal(result.notifications.at(-1).subtitle, '无需领取');
 });
 
 test('只读状态查询遇到瞬时网络错误会重试一次，写入失败不自动重试', async () => {

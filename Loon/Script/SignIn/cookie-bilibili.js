@@ -1,5 +1,5 @@
-// 版本：2026.12.25.1
-// 修改时间：2026-12-25 10:33 +08:00
+// 版本：2026.12.25.2
+// 修改时间：2026-12-25 15:41 +08:00
 // Loon Request（仅用于登录态采集，可随 SignInCookie.plugin 一起停用）。
 (function () {
   'use strict';
@@ -7,7 +7,7 @@
   const CAPTURED_KEY = 'loon.signin.capturedAt.bilibili';
   const OLD_COOKIE_KEY = 'chavy_cookie_bilibili';
   const OLD_HEADER_KEY = 'lkBilibiliPrivilegeReceiveRequestHeaders';
-  const COOKIE_NAMES = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid', 'buvid3', 'buvid4'];
+  const COOKIE_NAMES = ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid', 'buvid3', 'buvid4', 'ac_time_value'];
 
   function read(key) {
     try { return $persistentStore.read(key) || ''; } catch { return ''; }
