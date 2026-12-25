@@ -15,15 +15,25 @@ test('补充插件使用通用名称，只包含 MITM、URL 规则、Rewrite，�
   assert.doesNotMatch(plugin, /\$httpClient|\$config\.set|script\("/);
 });
 
-test('MITM 覆盖漏掉的汽水音乐与航旅纵横主机，不重新加入已回退的 umehome/umerp', () => {
+test('MITM 只保留实际需要的汽水音乐、discardrp 与 sns，不再探测其它主机', () => {
   const m = plugin.match(/^hostname = (.+)$/m);
   assert.ok(m);
   const hosts = m[1].split(',').map(s => s.trim());
-  for (const h of ['api5-hl.qishui.com', 'discardrp.umetrip.com', 'umestartup.umetrip.com']) {
+  for (const h of ['api5-hl.qishui.com', 'discardrp.umetrip.com', 'sns.umetrip.com']) {
     assert.ok(hosts.includes(h), h);
   }
   assert.ok(!hosts.includes('umehome.umetrip.com'));
   assert.ok(!hosts.includes('umerp.umetrip.com'));
+  assert.ok(!hosts.includes('umestartup.umetrip.com'));
+  assert.ok(!hosts.includes('opactivity.umetrip.com'));
+});
+
+test('航旅开屏：sns native 且 rpid=1000019 时 reject(404)', () => {
+  const line = plugin.split('\n').find(l => l.startsWith('request if') && l.includes('sns\\.umetrip\\.com') && l.includes('rpid'));
+  assert.ok(line);
+  assert.match(line, /\$\{request\.header\['rpid'\]\} == "1000019"/);
+  assert.match(line, /then reject\(404\)$/);
+  assert.match(line, /\^https:\\\/\\\/sns\\\.umetrip\\\.com\\\/gateway\\\/api\\\/umetrip\\\/native\$/);
 });
 
 test('航旅 URL-REGEX 同时匹配 http/https、discardrp/umestartup 和 native 路径，不误伤其它路径', () => {

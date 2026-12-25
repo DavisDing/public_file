@@ -1,5 +1,5 @@
 #!name = 去广告补充规则
-#!desc = v2026.12.26.4 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
+#!desc = v2026.12.26.5 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
 #!author = DavisDing
 #!date = 2026-12-26
 #!system = iOS,iPadOS,macOS,tvOS
@@ -7,8 +7,8 @@
 #!type = normal
 
 [Rule]
-# 航旅纵横：原插件写成 ^http?://，只能匹配 http://。
-# v2026.12.26.4 临时只保留 discardrp；umestartup 放行以抓响应确认「年度飞行报告」来源。
+# 航旅纵横：原插件写成 ^http?://，只能匹配 http://；这里改为 https? 并保留 discardrp。
+# 开屏页来源是 sns.umetrip.com 的 native 响应（rpid=1000019），见 [Rewrite]。
 URL-REGEX, "^https?:\/\/discardrp\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?|$)", REJECT
 
 [Rewrite]
@@ -22,5 +22,9 @@ request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/commerce\/v2\/comme
 request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/treasure\/entrance\/config(?:\?|$)/i then reject_dict(200)
 request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/listen-video\/reminder(?:\?|$)/i then reject_dict(200)
 
+# 航旅纵横开屏：sns.umetrip.com 的 native 接口按请求头 rpid 区分页面，1000019 是「开屏页」。
+# 只对该 rpid 返回 404，其它 sns 页面不受影响。
+request if ${url} ~= /^https:\/\/sns\.umetrip\.com\/gateway\/api\/umetrip\/native$/i && ${request.header['rpid']} == "1000019" then reject(404)
+
 [Mitm]
-hostname = api5-hl.qishui.com, discardrp.umetrip.com, umestartup.umetrip.com, opactivity.umetrip.com, static.umetrip.com, oss.umetrip.com, appmsg.umetrip.com, memberequity.umetrip.com
+hostname = api5-hl.qishui.com, discardrp.umetrip.com, sns.umetrip.com

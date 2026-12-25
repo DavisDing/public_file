@@ -11,10 +11,11 @@
 | App | 原插件的问题 | 本插件补充 |
 | --- | --- | --- |
 | 汽水音乐 | MITM 名单与 Rewrite 只覆盖 `api.qishui.com`、`api5-lq.qishui.com`、`beta-luna.douyin.com`；实际主 API 是 `api5-hl.qishui.com` | MITM `api5-hl.qishui.com`，对 `/luna/ads/`、`/luna/media_ads`、`/luna/activities`、`/luna/commerce/upsells*` 等广告接口 `reject_dict(200)` |
-| 航旅纵横 | `URL-REGEX` 写成 `^http?://`，只匹配 `http://`；`startup` 主机实际是 `umestartup` | 把规则改为 `https?`；`discardrp` 的 `/gateway/api/umetrip/native` 继续 `REJECT`，`umestartup` 暂时放行以抓响应 |
+| 航旅纵横 | `URL-REGEX` 写成 `^http?://`，只匹配 `http://`；开屏来自 `sns.umetrip.com` 的 native 响应（`rpid: 1000019`「开屏页」，广告 `advertId: 1017905`，落地页 `opactivity.umetrip.com/app/my2026/...`） | 把规则改为 `https?` 并保留 `discardrp` 的 `REJECT`；新增 `sns.umetrip.com` 的 MITM，并在请求头 `rpid == "1000019"` 时 `reject(404)`（只拦开屏页，不影响其它 sns 页面） |
 
 ## 变更记录
 
+- **v2026.12.26.5**：定位到航旅开屏来自 `sns.umetrip.com` 的 native 响应（`rpid: 1000019`「开屏页」），新增按 `rpid` 请求头的 `reject(404)`；MITM 加入 `sns.umetrip.com`，移除临时探测域名（`umestartup`、`opactivity`、`static`、`oss`、`appmsg`、`memberequity`），不再拒绝 `umestartup`。
 - **v2026.12.26.4**：临时放行 `umestartup.umetrip.com` 的 native 请求（保留 MITM），用捕获查看响应体，确认「2026年度飞行报告」开屏是否来自它；确认后再收紧。
 - **v2026.12.26.3**：航旅开屏实际显示「2026年度飞行报告」，说明来源可能是运营活动接口或素材，而不是 native 接口。临时把 `opactivity.umetrip.com`、`static.umetrip.com`、`oss.umetrip.com`、`appmsg.umetrip.com`、`memberequity.umetrip.com` 加入 MITM 以从请求记录查看 URL，定位后再收紧规则。
 - **v2026.12.26.2**：插件改为通用名「去广告补充规则」。真机反馈航旅 response 脚本报 `ReferenceError: Can't find variable: $request`，先移除对 `umehome`／`umerp` 的 response 脚本及对应 MITM 主机，只保留 https 的 `URL-REGEX` `REJECT`。此前记录显示 `umehome.umetrip.com/gateway/api/umetrip/native`（`rpid: 1000002`）被改成了 404，而该响应约 14.6 KB、疑似首页数据，也一并回退。
