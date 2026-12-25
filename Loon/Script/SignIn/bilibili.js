@@ -1,5 +1,5 @@
-// 版本：2026.12.24.6
-// 修改时间：2026-12-24 15:24 +08:00
+// 版本：2026.12.25.1
+// 修改时间：2026-12-25 10:33 +08:00
 // Loon Cron。B站主站每日登录与大会员特权领取，读取本机已采集的登录 Cookie；不采集凭据。
 (function () {
   'use strict';
@@ -84,6 +84,11 @@
     return null;
   }
 
+  function serviceDate() {
+    // B站经验流水的时间使用中国标准时间，不依赖设备时区。
+    return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
   function normalizeCookie(raw) {
     const result = Object.create(null);
     if (typeof raw !== 'string') return result;
@@ -144,6 +149,27 @@
     return { kind: 'unknown', code };
   }
 
+  // exp/reward 的 login 布尔值可能滞后；经验流水（exp/log）才是到账依据。
+  async function readLoginExpLog(cookie) {
+    const res = await readRequest('GET',
+      'https://api.bilibili.com/x/member/web/exp/log',
+      apiHeaders(cookie, 'https://www.bilibili.com/'));
+    if (res.error) return { kind: 'network' };
+    if (!okResponse(res)) return { kind: 'http', status: res.status };
+    const parsed = parseJSON(res.body);
+    if (!parsed.ok) return { kind: 'invalid' };
+    const payload = parsed.value;
+    const code = codeNumber(payload && payload.code);
+    if (code === -101) return { kind: 'auth' };
+    if (code !== 0) return { kind: 'unknown', code };
+    const list = payload.data && Array.isArray(payload.data.list) ? payload.data.list : null;
+    if (!list) return { kind: 'invalid' };
+    const today = serviceDate();
+    const credited = list.some(item => item && typeof item.time === 'string'
+      && item.time.startsWith(today) && /登录/.test(String(item.reason || '')));
+    return { kind: credited ? 'yes' : 'no' };
+  }
+
   async function home() {
     const title = 'B站主站签到';
     const cookie = requireCookie(false, title);
@@ -163,20 +189,32 @@
       return notify('未确认', suffix + '未取得每日登录状态。', title);
     }
 
+    const logBefore = await readLoginExpLog(cookie);
+    if (logBefore.kind === 'yes') return notify('今日已登录', '经验明细显示今日登录奖励已到账。', title);
+    if (logBefore.kind === 'auth') return notify('登录失效', '请重新登录后采集 B站登录态。', title);
+
     const page = await httpRequest('GET', 'https://www.bilibili.com/',
       apiHeaders(cookie, 'https://www.bilibili.com/', 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'));
-    if (page.error) return notify('网络异常', '访问主站失败，结果未确认。', title);
-    if (!okResponse(page)) return notify('请求失败', '访问主站返回 HTTP ' + page.status + '，结果未确认。', title);
+    const stat = await readRequest('GET', 'https://api.bilibili.com/x/web-interface/nav/stat',
+      apiHeaders(cookie, 'https://www.bilibili.com/'));
+    const account = await readRequest('GET', 'https://api.bilibili.com/x/member/web/account',
+      apiHeaders(cookie, 'https://www.bilibili.com/'));
+    if (!okResponse(page) && !okResponse(stat) && !okResponse(account)) {
+      if (page.error || stat.error || account.error) return notify('网络异常', '访问主站失败，结果未确认。', title);
+      return notify('请求失败', '访问主站失败，结果未确认。', title);
+    }
 
     await wait(1500);
     const after = await readHomeReward(cookie);
-    if (after.kind === 'done') return notify('今日已登录', '已访问主站，奖励已到账。', title);
-    if (after.kind === 'network') return notify('网络异常', '复查失败，结果未确认。', title);
+    const logAfter = await readLoginExpLog(cookie);
+    if (after.kind === 'done' || logAfter.kind === 'yes') return notify('今日已登录', '已访问主站，奖励已到账。', title);
+    if (after.kind === 'auth' || logAfter.kind === 'auth') return notify('登录失效', '请重新登录后采集 B站登录态。', title);
+    if (after.kind === 'network' && logAfter.kind === 'network') return notify('网络异常', '复查失败，结果未确认。', title);
     if (after.kind === 'http') return notify('请求失败', '复查返回 HTTP ' + after.status + '，结果未确认。', title);
-    if (after.kind === 'auth') return notify('登录失效', '请重新登录后采集 B站登录态。', title);
-    if (after.kind === 'invalid' || after.kind === 'unknown' || after.kind === 'todo') {
-      return notify('未确认', '已访问主站，奖励仍未到账。', title);
+    if (after.kind === 'invalid' || after.kind === 'unknown' || after.kind === 'todo' || logAfter.kind === 'no') {
+      return notify('未确认', '已访问主站，经验明细仍无今日登录奖励。请打开 B站 App 或稍后在官方经验记录核对。', title);
     }
+    return notify('未确认', '已访问主站，结果未确认。', title);
   }
 
   async function privilegeSnapshot(cookie) {

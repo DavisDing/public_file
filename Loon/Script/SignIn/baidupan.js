@@ -1,5 +1,5 @@
-// 版本：2026.12.24.6
-// 修改时间：2026-12-24 15:24 +08:00
+// 版本：2026.12.25.1
+// 修改时间：2026-12-25 10:33 +08:00
 // Loon Cron。百度网盘会员成长值与网盘 PC 积分签到，不含答题、补签或任务中心；不采集凭据。
 (function () {
   'use strict';
@@ -9,6 +9,7 @@
   const MEMBER_UA = 'Mozilla/5.0 (Linux; Android 16; Xiaomi 17 Pro Max) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36';
   const PC_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) baidunetdisk/8.8.8 Chrome/108.0.5359.215 Electron/22.3.27 Safari/537.36;netdisk;8.8.8.101;PC;PC-Windows;10.0.26200;WindowsBaiduYunGuanJia';
   const GROWTH_BASE = 'https://pan.baidu.com/rest/2.0/membership/level?app_id=250528&web=1&clienttype=5&clientinfo=wap';
+  const MEMBER_INFO_URL = 'https://pan.baidu.com/rest/2.0/membership/user?app_id=250528&web=5&method=query';
   const POINTS_LIST = 'https://pan.baidu.com/coins/pc/signinlist?clienttype=8&win64=1&vip=2';
   const POINTS_SIGN = 'https://pan.baidu.com/coins/pc/signin';
 
@@ -137,6 +138,30 @@
     return { kind: 'ok', signed, days: data.signed_cnt };
   }
 
+  function memberTag(payload) {
+    const raw = payload && payload.user_tag;
+    if (typeof raw === 'string') {
+      try { return JSON.parse(raw); } catch { return null; }
+    }
+    return raw && typeof raw === 'object' ? raw : null;
+  }
+
+  async function growthAllowed(cookie) {
+    const res = await readGet(MEMBER_INFO_URL, growthHeaders(cookie));
+    if (res.error) return { kind: 'network' };
+    if (!okResponse(res)) return { kind: 'http', status: res.status };
+    const parsed = parseJSON(res.body);
+    if (!parsed.ok) return { kind: 'invalid' };
+    const payload = parsed.value || {};
+    if (isLoginError(payload)) return { kind: 'auth' };
+    if (codeNumber(payload.error_code) !== 0) return { kind: 'invalid' };
+    const tag = memberTag(payload);
+    if (!tag) return { kind: 'invalid' };
+    const vip = asBool(tag.is_vip) === true || asBool(tag.is_svip) === true
+      || asBool(tag.is_vipv2) === true || asBool(tag.is_vip_v2) === true;
+    return { kind: 'ok', vip };
+  }
+
   async function growthSignin(cookie) {
     const before = await readGrowth(cookie);
     if (before.kind === 'network') return { kind: 'network', text: '成长值：网络异常' };
@@ -162,7 +187,15 @@
     if (isLoginError(payload)) return { kind: 'auth', text: '成长值：登录失效' };
     const code = codeNumber(payload.error_code);
     if (code === 421001) return { kind: 'ok', text: '成长值：已签' };
-    if (code === 421003) return { kind: 'blocked', text: '成长值：未允许（421003）' };
+    if (code === 421003) {
+      // 成长值只对会员开放；非会员返回 421003。先核对会员状态，避免把无资格误报为失败。
+      const allowed = await growthAllowed(cookie);
+      if (allowed.kind === 'auth') return { kind: 'auth', text: '成长值：登录失效' };
+      if (allowed.kind === 'ok' && !allowed.vip) {
+        return { kind: 'inapplicable', text: '成长值：未开通会员，不适用' };
+      }
+      return { kind: 'blocked', text: '成长值：未允许（421003）' };
+    }
     if (code !== 0) {
       const suffix = code == null ? '' : '（' + code + '）';
       return { kind: 'error', text: '成长值：未成功' + suffix };
@@ -254,9 +287,13 @@
     if (points.kind === 'auth') {
       return notify('登录失效', growth.text + '\n' + points.text + '\n请重新登录后采集百度网盘登录态。', title);
     }
-    const completed = (growth.kind === 'ok' ? 1 : 0) + (points.kind === 'ok' ? 1 : 0);
-    notify(completed === 2 ? '今日已签' : completed === 1 ? '部分完成' : '未完成',
-      growth.text + '\n' + points.text, title);
+    const items = [growth, points];
+    const failed = items.some(item => item.kind !== 'ok' && item.kind !== 'inapplicable');
+    const okCount = items.filter(item => item.kind === 'ok').length;
+    const applicableCount = items.filter(item => item.kind !== 'inapplicable').length;
+    const subtitle = !failed && okCount === applicableCount ? '今日已签'
+      : okCount > 0 ? '部分完成' : '未完成';
+    notify(subtitle, growth.text + '\n' + points.text, title);
   }
 
   async function main() {

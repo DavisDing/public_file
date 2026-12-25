@@ -1,10 +1,10 @@
-// 版本：2026.12.24.6
-// 修改时间：2026-12-24 15:24 +08:00
+// 版本：2026.12.25.1
+// 修改时间：2026-12-25 10:33 +08:00
 // Loon Generic。显示五个平台登录态保存状态和采集时间，并联网检查有效性；阿里云盘自动刷新由开关控制。
 (function () {
   'use strict';
 
-  const VERSION = '2026.12.24.6';
+  const VERSION = '2026.12.25.1';
   const ARGUMENT = typeof $argument === 'object' && $argument ? $argument : {};
   const AUTO_REFRESH = ARGUMENT.check_auto_refresh === true;
   const BILI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';

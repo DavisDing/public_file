@@ -1,5 +1,5 @@
-// 版本：2026.12.24.6
-// 修改时间：2026-12-24 15:24 +08:00
+// 版本：2026.12.25.1
+// 修改时间：2026-12-25 10:33 +08:00
 // Loon Cron。阿里云盘签到，并领取当日可领取的签到奖励、任务奖励和 VIP 日奖励；不执行任务、不组队；不采集凭据。
 (function () {
   'use strict';
@@ -121,9 +121,16 @@
       : Array.isArray(result.signInLogs) ? result.signInLogs : null;
   }
 
-  function recordOf(logs, day) {
+  // signInInfos 的 day 是活动第几天，date 才是当月日期（1-31）。
+  // 今天必须按 date 匹配，领取请求的 signInDay 仍使用 day。
+  function recordOf(logs, dateDay) {
     if (!Array.isArray(logs)) return null;
-    return logs.find(item => item && Number(item.day) === day) || null;
+    const dated = logs.filter(item => item && item.date != null && String(item.date).trim() !== '');
+    if (dated.length) {
+      return dated.find(item => String(item.date).trim() === String(dateDay)) || null;
+    }
+    // 旧版 v1 signInLogs 没有 date 字段，退回按 day 匹配。
+    return logs.find(item => item && Number(item.day) === dateDay) || null;
   }
 
   async function refreshAccessToken(refreshToken) {
@@ -158,7 +165,8 @@
       return {
         kind: 'signed',
         count: codeNumber(res.result.signInCount),
-        day: today,
+        day: codeNumber(record.day),
+        dateDay: today,
         rewards: Array.isArray(record.rewards) ? record.rewards : null,
       };
     }
@@ -167,10 +175,10 @@
   }
 
   // 读取签到活动页的奖励明细（v2 列表含每天的 rewards 状态）。
-  async function fetchRewardDetail(accessToken, day) {
+  async function fetchRewardDetail(accessToken, dateDay) {
     const res = await postApi(accessToken, REWARD_LIST_URL, { isReward: false });
     if (res.kind !== 'ok') return res;
-    const record = recordOf(logsOf(res.result), day);
+    const record = recordOf(logsOf(res.result), dateDay);
     if (!record || !Array.isArray(record.rewards)) return { kind: 'invalid' };
     return { kind: 'ok', rewards: record.rewards };
   }
@@ -209,7 +217,10 @@
 
   function claimFailureText(stopped) {
     if (stopped.kind === 'network') return '网络异常';
-    if (stopped.kind === 'http') return '请求失败';
+    if (stopped.kind === 'http') {
+      if (stopped.status === 403) return 'HTTP 403，需在阿里云盘 App 领取';
+      return stopped.status == null ? '请求失败' : 'HTTP ' + stopped.status;
+    }
     if (stopped.kind === 'auth') return '授权失效';
     if (stopped.kind === 'failed') return '服务端未成功';
     return '响应异常';
@@ -219,7 +230,7 @@
     const countLine = signed.count !== null ? '本月累计 ' + signed.count + ' 天' : '今日已签到';
     const detail = Array.isArray(signed.rewards)
       ? { kind: 'ok', rewards: signed.rewards }
-      : await fetchRewardDetail(accessToken, signed.day);
+      : await fetchRewardDetail(accessToken, signed.dateDay);
     if (detail.kind === 'auth') {
       return notify('授权失效', '请重新登录后采集阿里云盘登录态。', title);
     }
@@ -244,6 +255,9 @@
       if (!lines.length) lines.push('今日无可领取奖励。');
       return notify('已签到', countLine + '\n' + lines.join('\n'), title);
     }
+    if (signed.day === null) {
+      return notify('已签到', countLine + '\n奖励明细已取得，但无法定位签到日，未发起领取。', title);
+    }
 
     const notes = {};
     const attempted = [];
@@ -257,7 +271,7 @@
 
     let after = null;
     if (attempted.length) {
-      const verified = await fetchRewardDetail(accessToken, signed.day);
+      const verified = await fetchRewardDetail(accessToken, signed.dateDay);
       if (verified.kind === 'ok') after = summarizeRewards(verified.rewards);
     }
     for (const type of attempted) {

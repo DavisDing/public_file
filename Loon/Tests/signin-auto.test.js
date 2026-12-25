@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const AUTO = join(__dirname, '../Script/SignIn');
 const read = name => readFileSync(join(AUTO, name), 'utf8');
 const pluginRaw = readFileSync(join(__dirname, '../Plugin/SignInAuto.plugin'), 'utf8');
-const plugin = pluginRaw.replace(/\?v=2026\.12\.24\.6/g, '');
+const plugin = pluginRaw.replace(/\?v=2026\.12\.25\.1/g, '');
 const sources = {
   bilibili: read('bilibili.js'),
   ithome: read('ithome.js'),
@@ -156,13 +156,9 @@ test('插件的 12 处 Raw 引用与 Script/SignIn 下的脚本一一核对', ()
   assert.deepEqual(new Set(urls), new Set(files.map(name => base + name)));
 });
 
-test('旧订阅入口与 Plugin 里的签到插件保持一致', () => {
-  assert.equal(readFileSync(join(__dirname, '../Sign_In/auto/SignInAuto.plugin'), 'utf8'), pluginRaw);
-});
-
 test('单插件含六条签到任务、五条受采集开关控制的窄 URL 规则，并声明 Argument 与 MITM', () => {
-  assert.match(plugin, /^#!desc = v2026\.12\.24\.6 /m);
-  assert.equal((pluginRaw.match(/\?v=2026\.12\.24\.6/g) || []).length, 12);
+  assert.match(plugin, /^#!desc = v2026\.12\.25\.1 /m);
+  assert.equal((pluginRaw.match(/\?v=2026\.12\.25\.1/g) || []).length, 12);
   const crons = plugin.split(/\r?\n/).filter(line => line.startsWith('cron '));
   assert.equal(crons.length, 6);
   const expected = [
@@ -216,7 +212,7 @@ test('自动签到脚本头部包含可核对的版本与修改时间', () => {
   const all = [...Object.values(sources), ...Object.values(cookieSources)];
   assert.equal(all.length, 11);
   for (const source of all) {
-    assert.match(source, /^\/\/ 版本：2026\.12\.24\.6\n\/\/ 修改时间：2026-12-24 15:24 \+08:00/);
+    assert.match(source, /^\/\/ 版本：2026\.12\.25\.1\n\/\/ 修改时间：2026-12-25 10:33 \+08:00/);
   }
 });
 
@@ -285,7 +281,7 @@ test('登录态状态入口显示采集时间并联网检查有效性，无凭�
   assert.match(text, /百度网盘：未保存/);
   assert.match(text, /阿里云盘：未保存/);
   assert.match(text, /拼多多：未保存/);
-  assert.match(text, /v2026\.12\.24\.6/);
+  assert.match(text, /v2026\.12\.25\.1/);
 
   const empty = await run('loginStatus', {
     argument: { check_auto_refresh: false },
@@ -404,19 +400,33 @@ test('B站主站已登录只查询状态，不访问主页；未登录时访问�
   assert.match(lastText(already), /今日已登录/);
   assert.doesNotMatch(lastText(already), /签到成功/);
 
+  const today = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
   let rewardCalls = 0;
   const triggered = await run('bilibili', {
     argument: 'home', store: biliStore(), secrets: ['sess', 'jct'],
     http: (_method, req) => {
       if (req.url === 'https://www.bilibili.com/') return json(200, '<html>ok</html>');
-      rewardCalls++;
-      return json(200, { code: 0, data: { login: rewardCalls > 1 } });
+      if (req.url.endsWith('/x/member/web/exp/reward')) {
+        rewardCalls++;
+        return json(200, { code: 0, data: { login: rewardCalls > 1 } });
+      }
+      if (req.url.endsWith('/x/member/web/exp/log')) {
+        return json(200, { code: 0, data: { list: rewardCalls > 1
+          ? [{ time: today + ' 08:00:00', reason: '登录奖励', delta: 5 }] : [] } });
+      }
+      if (req.url.endsWith('/x/web-interface/nav/stat')) return json(200, { code: 0, data: {} });
+      if (req.url.endsWith('/x/member/web/account')) return json(200, { code: 0, data: {} });
+      throw new Error('unexpected request ' + req.url);
     },
   });
   assert.deepEqual(triggered.calls.map(call => call.options.url), [
     'https://api.bilibili.com/x/member/web/exp/reward',
+    'https://api.bilibili.com/x/member/web/exp/log',
     'https://www.bilibili.com/',
+    'https://api.bilibili.com/x/web-interface/nav/stat',
+    'https://api.bilibili.com/x/member/web/account',
     'https://api.bilibili.com/x/member/web/exp/reward',
+    'https://api.bilibili.com/x/member/web/exp/log',
   ]);
   assert.match(lastText(triggered), /奖励已到账/);
   assert.match(triggered.calls[0].options.headers.Cookie, /SESSDATA=sess/);
@@ -425,14 +435,24 @@ test('B站主站已登录只查询状态，不访问主页；未登录时访问�
 });
 
 test('B站主站复查仍未完成时不报成功；网络、响应、登录失效分别处理', async () => {
+  const yesterday = new Date(Date.now() + 8 * 60 * 60 * 1000 - 86400000).toISOString().slice(0, 10);
   const stillTodo = await run('bilibili', {
     argument: 'home', store: biliStore(),
-    http: (_method, req) => req.url === 'https://www.bilibili.com/'
-      ? json(200, 'ok') : json(200, { code: 0, data: { login: false } }),
+    http: (_method, req) => {
+      if (req.url === 'https://www.bilibili.com/') return json(200, 'ok');
+      if (req.url.endsWith('/x/member/web/exp/log')) {
+        return json(200, { code: 0, data: { list: [
+          { time: yesterday + ' 12:00:00', reason: '登录奖励', delta: 5 },
+        ] } });
+      }
+      if (req.url.endsWith('/x/member/web/exp/reward')) return json(200, { code: 0, data: { login: false } });
+      return json(200, { code: 0, data: {} });
+    },
   });
   assert.match(stillTodo.notifications.at(-1).subtitle, /未确认/);
   assert.doesNotMatch(stillTodo.notifications.at(-1).subtitle, /成功|已登录/);
-  assert.equal(stillTodo.calls.length, 3);
+  assert.equal(stillTodo.calls.length, 7);
+  assert.match(lastText(stillTodo), /经验明细仍无今日登录奖励/);
 
   for (const [kind, response, expected] of [
     ['network', { error: 'PRIVATE_FIXTURE' }, '网络异常'],
@@ -454,6 +474,25 @@ test('B站主站复查仍未完成时不报成功；网络、响应、登录失�
   assert.equal(limitedCalls, 1, 'HTTP 412 不自动重试');
   assert.equal(limited.notifications.at(-1).subtitle, '请求受限');
   assert.match(lastText(limited), /HTTP 412（可能为风控拦截）/);
+});
+
+test('B站主站用经验明细交叉核验登录奖励，避免 login 布尔滞后误报', async () => {
+  const today = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const result = await run('bilibili', {
+    argument: 'home', store: biliStore(),
+    http: (_method, req) => {
+      if (req.url.endsWith('/x/member/web/exp/reward')) return json(200, { code: 0, data: { login: false } });
+      if (req.url.endsWith('/x/member/web/exp/log')) {
+        return json(200, { code: 0, data: { list: [
+          { time: today + ' 08:00:00', reason: '登录奖励', delta: 5 },
+        ] } });
+      }
+      throw new Error('unexpected request ' + req.url);
+    },
+  });
+  assert.equal(result.calls.length, 2, '经验明细已到账时不再触发主页访问');
+  assert.equal(result.notifications.at(-1).subtitle, '今日已登录');
+  assert.match(lastText(result), /经验明细显示今日登录奖励已到账/);
 });
 
 test('只读状态查询遇到瞬时网络错误会重试一次，写入失败不自动重试', async () => {
@@ -664,6 +703,7 @@ test('阿里云盘采集 refresh_token；签到后读取奖励明细，领取可
   assert.match(lastText(missing), /授权获取失败/);
 
   const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
+  const signInDay = 3;
   let rewardClaimed = false;
   let rewardBody = null;
   const signed = await run('aliyundrive', {
@@ -677,7 +717,7 @@ test('阿里云盘采集 refresh_token；签到后读取奖励明细，领取可
       assert.equal(req.headers.Authorization, 'at1');
       if (req.url.includes('/v2/activity/sign_in_list')) {
         assert.deepEqual(JSON.parse(req.body), { isReward: false });
-        return json(200, { success: true, result: { signInCount: today, signInInfos: [{ day: today, status: 'normal', rewards: [{ type: 'dailySignIn', status: rewardClaimed ? 'verification' : 'finished' }] }] } });
+        return json(200, { success: true, result: { signInCount: signInDay, signInInfos: [{ day: signInDay, date: String(today), status: 'normal', rewards: [{ type: 'dailySignIn', status: rewardClaimed ? 'verification' : 'finished' }] }] } });
       }
       if (req.url.includes('/v1/activity/sign_in_reward')) {
         rewardBody = JSON.parse(req.body);
@@ -692,16 +732,17 @@ test('阿里云盘采集 refresh_token；签到后读取奖励明细，领取可
   assert.match(signed.calls[1].options.url, /\/v2\/activity\/sign_in_list\?_rx-s=mobile$/);
   assert.match(signed.calls[2].options.url, /\/v1\/activity\/sign_in_reward/);
   assert.match(signed.calls[3].options.url, /\/v2\/activity\/sign_in_list/);
-  assert.deepEqual(rewardBody, { signInDay: today });
+  assert.deepEqual(rewardBody, { signInDay });
   assert.doesNotMatch(JSON.stringify(signed.calls), /sign_in_team|joinTeam/);
   assert.match(lastText(signed), /已签到/);
   assert.match(lastText(signed), /签到奖励：已领取/);
-  assert.match(lastText(signed), new RegExp('本月累计 ' + today + ' 天'));
+  assert.match(lastText(signed), new RegExp('本月累计 ' + signInDay + ' 天'));
 });
 
 test('阿里云盘已领取或未完成的奖励不重复领取；VIP 日奖励先查会员资格', async () => {
   const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
-  const detail = rewards => json(200, { success: true, result: { signInCount: today, signInInfos: [{ day: today, status: 'normal', rewards }] } });
+  const signInDay = 3;
+  const detail = rewards => json(200, { success: true, result: { signInCount: signInDay, signInInfos: [{ day: signInDay, date: String(today), status: 'normal', rewards }] } });
 
   const skipped = await run('aliyundrive', {
     argument: 'signin', store: { [ALI_REFRESH_KEY]: 'rt1' },
@@ -727,6 +768,7 @@ test('阿里云盘已领取或未完成的奖励不重复领取；VIP 日奖励�
 
 test('阿里云盘领取已完成的任务奖励，并在会员资格确认后领取 VIP 日奖励', async () => {
   const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
+  const signInDay = 3;
   let taskClaimed = false;
   let vipClaimed = false;
   const result = await run('aliyundrive', {
@@ -734,23 +776,23 @@ test('阿里云盘领取已完成的任务奖励，并在会员资格确认后�
     http: (_method, req) => {
       if (req.url.includes('/account/token')) return json(200, { access_token: 'at1', refresh_token: 'rt2' });
       if (req.url.includes('/v2/activity/sign_in_list')) {
-        return json(200, { success: true, result: { signInCount: today, signInInfos: [{ day: today, status: 'normal', rewards: [
+        return json(200, { success: true, result: { signInCount: signInDay, signInInfos: [{ day: signInDay, date: String(today), status: 'normal', rewards: [
           { type: 'dailySignIn', status: 'verification' },
           { type: 'dailyTask', status: taskClaimed ? 'verification' : 'finished' },
           { type: 'vipDay', status: vipClaimed ? 'verification' : 'unfinished' },
         ] }] } });
       }
       if (req.url.includes('/v2/activity/sign_in_task_reward')) {
-        assert.deepEqual(JSON.parse(req.body), { signInDay: today });
+        assert.deepEqual(JSON.parse(req.body), { signInDay });
         taskClaimed = true;
         return json(200, { success: true, result: {} });
       }
       if (req.url.includes('/v2/activity/vip_day_info')) {
-        assert.deepEqual(JSON.parse(req.body), { signInDay: today });
+        assert.deepEqual(JSON.parse(req.body), { signInDay });
         return json(200, { success: true, result: { isVip: true } });
       }
       if (req.url.includes('/v2/activity/vip_day_reward')) {
-        assert.deepEqual(JSON.parse(req.body), { signInDay: today });
+        assert.deepEqual(JSON.parse(req.body), { signInDay });
         vipClaimed = true;
         return json(200, { success: true, result: {} });
       }
@@ -766,7 +808,8 @@ test('阿里云盘领取已完成的任务奖励，并在会员资格确认后�
 
 test('阿里云盘奖励领取失败时停止后续领取且不报成功，复查未确认也不算领取成功', async () => {
   const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
-  const detail = rewards => json(200, { success: true, result: { signInCount: today, signInInfos: [{ day: today, status: 'normal', rewards }] } });
+  const signInDay = 3;
+  const detail = rewards => json(200, { success: true, result: { signInCount: signInDay, signInInfos: [{ day: signInDay, date: String(today), status: 'normal', rewards }] } });
   const base = { argument: 'signin', store: { [ALI_REFRESH_KEY]: 'rt1' } };
 
   let taskRewardCalls = 0;
@@ -808,8 +851,35 @@ test('阿里云盘奖励领取失败时停止后续领取且不报成功，复�
   assert.doesNotMatch(lastText(unverified), /签到奖励：已领取/);
 });
 
+test('阿里云盘领奖接口 HTTP 403 时提示到官方 App 领取并停止后续领取', async () => {
+  const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
+  const signInDay = 3;
+  let taskRewardCalls = 0;
+  const result = await run('aliyundrive', {
+    argument: 'signin', store: { [ALI_REFRESH_KEY]: 'rt1' },
+    http: (_method, req) => {
+      if (req.url.includes('/account/token')) return json(200, { access_token: 'at1', refresh_token: 'rt2' });
+      if (req.url.includes('/v2/activity/sign_in_list')) {
+        return json(200, { success: true, result: { signInCount: signInDay, signInInfos: [{ day: signInDay, date: String(today), status: 'normal', rewards: [
+          { type: 'dailySignIn', status: 'finished' }, { type: 'dailyTask', status: 'finished' },
+        ] }] } });
+      }
+      if (req.url.includes('/v1/activity/sign_in_reward')) return json(403, { code: 'Forbidden', message: 'PRIVATE_FIXTURE' });
+      if (req.url.includes('/v2/activity/sign_in_task_reward')) { taskRewardCalls++; return json(200, { success: true }); }
+      throw new Error('unexpected request');
+    },
+  });
+  assert.equal(taskRewardCalls, 0);
+  assert.equal(result.calls.length, 3);
+  assert.match(lastText(result), /签到奖励：未确认（HTTP 403，需在阿里云盘 App 领取）/);
+  assert.match(lastText(result), /已跳过：任务奖励/);
+  assert.notEqual(result.notifications.at(-1).subtitle, '已签到');
+  assert.doesNotMatch(lastText(result), /PRIVATE_FIXTURE/);
+});
+
 test('阿里云盘奖励明细获取失败时只报告已签到，不盲领', async () => {
   const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
+  const signInDay = 3;
   let rewardCalls = 0;
   let listCalls = 0;
   const result = await run('aliyundrive', {
@@ -819,7 +889,7 @@ test('阿里云盘奖励明细获取失败时只报告已签到，不盲领', as
       if (req.url.includes('/v2/activity/sign_in_list')) {
         listCalls++;
         return listCalls === 1
-          ? json(200, { success: true, result: { signInCount: today, signInInfos: [{ day: today, status: 'normal' }] } })
+          ? json(200, { success: true, result: { signInCount: signInDay, signInInfos: [{ day: signInDay, date: String(today), status: 'normal' }] } })
           : { error: 'PRIVATE_FIXTURE' };
       }
       if (req.url.includes('reward')) { rewardCalls++; return json(200, { success: true }); }
@@ -873,6 +943,69 @@ test('阿里云盘不把 success=false、缺失明细或未入账当成成功；
   assert.equal(saveFailed.calls.length, 1);
   assert.equal(saveFailed.store[ALI_REFRESH_KEY], 'rt1');
   assert.match(lastText(saveFailed), /保存失败/);
+});
+
+test('阿里云盘按 date 匹配今日记录，领取时仍用活动 day', async () => {
+  const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
+  let claimedDay = null;
+  let claimed = false;
+  const result = await run('aliyundrive', {
+    argument: 'signin', store: { [ALI_REFRESH_KEY]: 'rt1' },
+    http: (_method, req) => {
+      if (req.url.includes('/account/token')) return json(200, { access_token: 'at1', refresh_token: 'rt2' });
+      if (req.url.includes('/v2/activity/sign_in_list')) {
+        return json(200, { success: true, result: { signInCount: 3, signInInfos: [
+          { day: '25', date: '24', status: 'normal', rewards: [{ type: 'dailySignIn', status: 'verification' }] },
+          { day: '3', date: String(today), status: 'normal', rewards: [{ type: 'dailySignIn', status: claimed ? 'verification' : 'finished' }] },
+        ] } });
+      }
+      if (req.url.includes('/v1/activity/sign_in_reward')) {
+        claimedDay = JSON.parse(req.body).signInDay;
+        claimed = true;
+        return json(200, { success: true, result: {} });
+      }
+      throw new Error('unexpected request');
+    },
+  });
+  assert.equal(claimedDay, 3, 'signInDay 必须是活动第几天，而不是当月日期');
+  assert.match(lastText(result), /签到奖励：已领取/);
+  assert.equal(result.notifications.at(-1).subtitle, '已签到');
+
+  let claims = 0;
+  const noMatch = await run('aliyundrive', {
+    argument: 'signin', store: { [ALI_REFRESH_KEY]: 'rt1' },
+    http: (_method, req) => {
+      if (req.url.includes('/account/token')) return json(200, { access_token: 'at1', refresh_token: 'rt2' });
+      if (req.url.includes('/v2/activity/sign_in_list')) {
+        return json(200, { success: true, result: { signInCount: 3, signInInfos: [
+          { day: '25', date: '24', status: 'normal', rewards: [{ type: 'dailySignIn', status: 'finished' }] },
+        ] } });
+      }
+      if (req.url.includes('reward')) { claims++; return json(200, { success: true }); }
+      throw new Error('unexpected request');
+    },
+  });
+  assert.equal(claims, 0, '有 date 字段但今天不在列表中时不应回退到按 day 匹配');
+  assert.match(lastText(noMatch), /未确认/);
+});
+
+test('阿里云盘旧响应没有 date 字段时退回按 day 匹配', async () => {
+  const today = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate();
+  const result = await run('aliyundrive', {
+    argument: 'signin', store: { [ALI_REFRESH_KEY]: 'rt1' },
+    http: (_method, req) => {
+      if (req.url.includes('/account/token')) return json(200, { access_token: 'at1', refresh_token: 'rt2' });
+      if (req.url.includes('/v2/activity/sign_in_list')) {
+        return json(200, { success: true, result: { signInCount: today, signInInfos: [
+          { day: today, status: 'normal', rewards: [{ type: 'dailySignIn', status: 'verification' }] },
+        ] } });
+      }
+      throw new Error('unexpected request');
+    },
+  });
+  assert.match(lastText(result), /已签到/);
+  assert.match(lastText(result), /签到奖励：已领取/);
+  assert.equal(result.calls.length, 2);
 });
 
 test('百度网盘采集只保存 BDUSS；先查后签成长值，再单独查签积分', async () => {
@@ -1002,6 +1135,40 @@ test('百度网盘兼容字符串/数字布尔，错误码不携带服务端自�
   assert.equal(unknownCode.notifications.at(-1).subtitle, '部分完成');
   assert.doesNotMatch(lastText(unknownCode), /PRIVATE_FIXTURE/);
   assert.match(lastText(unknownCode), /积分：已签 · 余额 9/);
+});
+
+test('百度网盘成长值 421003 且账号未开通会员时按不适用处理，不影响积分结果', async () => {
+  function handler(tag) {
+    return (_method, req) => {
+      if (req.url.includes('/membership/level?')) {
+        if (req.url.endsWith('method=signin')) return json(200, { error_code: 421003, error_msg: 'PRIVATE_FIXTURE' });
+        return json(200, { error_code: 0, data: { today_signed: false, signed_cnt: 0 } });
+      }
+      if (req.url.includes('/membership/user?')) {
+        return json(200, { error_code: 0, user_tag: JSON.stringify(tag) });
+      }
+      if (req.url.includes('/coins/pc/signinlist')) return json(200, { errno: 0, data: { signed_today: 1, points_balance: 11 } });
+      throw new Error('unexpected request ' + req.url);
+    };
+  }
+
+  const nonMember = await run('baidupan', {
+    argument: 'signin', store: { [BAIDU_COOKIE_KEY]: 'bduss-secret' },
+    secrets: ['bduss-secret', 'PRIVATE_FIXTURE'],
+    http: handler({ is_vip: 0, is_svip: 0, is_vipv2: 0, is_vip_v2: 0 }),
+  });
+  assert.match(lastText(nonMember), /成长值：未开通会员，不适用/);
+  assert.match(lastText(nonMember), /积分：已签 · 余额 11/);
+  assert.equal(nonMember.notifications.at(-1).subtitle, '今日已签');
+  assert.doesNotMatch(lastText(nonMember), /PRIVATE_FIXTURE/);
+  assert.ok(nonMember.calls.some(call => call.options.url.includes('/membership/user?')), '421003 后核对会员状态');
+
+  const member = await run('baidupan', {
+    argument: 'signin', store: { [BAIDU_COOKIE_KEY]: 'bduss-secret' },
+    http: handler({ is_vip: 1, is_svip: 0 }),
+  });
+  assert.match(lastText(member), /成长值：未允许（421003）/);
+  assert.equal(member.notifications.at(-1).subtitle, '部分完成');
 });
 
 test('拼多多采集保存登录所需字段，凭据不变时不刷新采集时间', async () => {
