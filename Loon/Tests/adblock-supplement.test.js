@@ -32,10 +32,10 @@ test('航旅 URL-REGEX 同时匹配 http/https、discardrp/umestartup 和 native
   const re = new RegExp(m[1]);
   for (const u of [
     'https://discardrp.umetrip.com/gateway/api/umetrip/native',
-    'http://umestartup.umetrip.com/gateway/api/umetrip/native',
-    'https://umestartup.umetrip.com/gateway/api/umetrip/native?x=1'
+    'http://discardrp.umetrip.com/gateway/api/umetrip/native?x=1'
   ]) assert.ok(re.test(u), u);
   for (const u of [
+    'https://umestartup.umetrip.com/gateway/api/umetrip/native',
     'https://umerp.umetrip.com/gateway/api/umetrip/native',
     'https://umehome.umetrip.com/gateway/api/umetrip/native',
     'https://umerp.umetrip.com/gateway/api/umetrip/native2',

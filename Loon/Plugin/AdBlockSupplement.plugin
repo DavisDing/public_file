@@ -1,5 +1,5 @@
 #!name = 去广告补充规则
-#!desc = v2026.12.26.3 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
+#!desc = v2026.12.26.4 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
 #!author = DavisDing
 #!date = 2026-12-26
 #!system = iOS,iPadOS,macOS,tvOS
@@ -7,9 +7,9 @@
 #!type = normal
 
 [Rule]
-# 航旅纵横：原插件写成 ^http?://，只能匹配 http://，且只写了 startup。
-# 这里修正为 https?，并补上现在在用的 umestartup。不对 umehome / umerp 做响应改写。
-URL-REGEX, "^https?:\/\/(discardrp|umestartup)\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?|$)", REJECT
+# 航旅纵横：原插件写成 ^http?://，只能匹配 http://。
+# v2026.12.26.4 临时只保留 discardrp；umestartup 放行以抓响应确认「年度飞行报告」来源。
+URL-REGEX, "^https?:\/\/discardrp\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?|$)", REJECT
 
 [Rewrite]
 # 汽水音乐：原插件只覆盖 api.qishui.com / api5-lq.qishui.com / beta-luna.douyin.com。
