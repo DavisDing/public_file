@@ -36,4 +36,4 @@ B站直播签到活动已下线，自动签到中已移除该功能：没有直�
 
 ## 去广告补充
 
-[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 是独立补充插件，需与原去广告插件同时启用。依据 Loon 请求记录补充：汽水音乐新主机 `api5-hl.qishui.com` 的广告接口；航旅纵横的 `https` native 接口（修正 `^http?://` 正则并补 `umestartup`、`umerp`、`umehome`）。航旅脚本 [umetrip-native.js](../Script/AdBlockSupplement/umetrip-native.js) 沿用原插件的 `rpid` 判断。番茄小说正文广告需要响应改写，不在本插件内。离线测试为 `Tests/adblock-supplement.test.js`，真机 MITM 与 App 行为未验收。
+[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 是独立补充插件，需与原去广告插件同时启用，插件名不绑定 App。依据 Loon 请求记录补充：汽水音乐新主机 `api5-hl.qishui.com` 的广告接口；航旅纵横 `discardrp`、`umestartup` 的 `https` native 接口（修正 `^http?://` 正则并补 `umestartup`）。真机曾反馈 response 脚本 `$request` 不可用，已移除 `umehome`、`umerp` 的 rpid 判断和对应 MITM 主机。番茄小说正文广告需要响应改写，不在本插件内。离线测试为 `Tests/adblock-supplement.test.js`，真机 MITM 与 App 行为未验收。

@@ -1,8 +1,8 @@
-# 去广告补充（汽水音乐 / 航旅纵横）
+# 去广告补充规则
 
-[插件](../../Plugin/AdBlockSupplement.plugin) · [航旅纵横脚本](umetrip-native.js) · [离线测试](../../Tests/adblock-supplement.test.js)
+[插件](../../Plugin/AdBlockSupplement.plugin) · [离线测试](../../Tests/adblock-supplement.test.js)
 
-独立于原去广告插件的补充规则，**原插件需要保持启用**。只新增或修正原插件没有覆盖到的域名与规则，不改原插件文件，也不改 DNS、代理或路由设置。
+独立于原去广告插件的补充规则，**原插件需要保持启用**。只新增或修正原插件没有覆盖到的域名与规则，不改原插件文件，也不改 DNS、代理或路由设置。插件名不绑定具体 App，后续补充其他 App 继续加在这里。
 
 ## 补充了什么
 
@@ -11,11 +11,17 @@
 | App | 原插件的问题 | 本插件补充 |
 | --- | --- | --- |
 | 汽水音乐 | MITM 名单与 Rewrite 只覆盖 `api.qishui.com`、`api5-lq.qishui.com`、`beta-luna.douyin.com`；实际主 API 是 `api5-hl.qishui.com` | MITM `api5-hl.qishui.com`，对 `/luna/ads/`、`/luna/media_ads`、`/luna/activities`、`/luna/commerce/upsells*` 等广告接口 `reject_dict(200)` |
-| 航旅纵横 | `URL-REGEX` 写成 `^http?://`，只匹配 `http://`；`startup` 主机实际是 `umestartup`；`home` 已变为 `umehome`／`umerp` | 把规则改为 `https?` 并覆盖 `discardrp`、`umestartup` 的 native 接口；对 `umehome`／`umerp` 的 native 接口沿用原插件的 `rpid` 判断，命中时返回 404（不整段拒绝，避免误伤） |
+| 航旅纵横 | `URL-REGEX` 写成 `^http?://`，只匹配 `http://`；`startup` 主机实际是 `umestartup` | 把规则改为 `https?`，覆盖 `discardrp`、`umestartup` 的 `/gateway/api/umetrip/native` |
+
+## 变更记录
+
+- **v2026.12.26.2**：插件改为通用名「去广告补充规则」。真机反馈航旅 response 脚本报 `ReferenceError: Can't find variable: $request`，先移除对 `umehome`／`umerp` 的 response 脚本及对应 MITM 主机，只保留 https 的 `URL-REGEX` `REJECT`。此前记录显示 `umehome.umetrip.com/gateway/api/umetrip/native`（`rpid: 1000002`）被改成了 404，而该响应约 14.6 KB、疑似首页数据，也一并回退。
+- **v2026.12.26.1**：初版。
 
 ## 不包含
 
 - **番茄小说正文广告**：原插件（`DragonRead_remove_ads.lpx`）只有 34 条域名 `REJECT`，没有 `[Script]` 和 `[Mitm]`，无法改写章节接口的响应；现有请求记录也没有可用的响应样本，所以本插件不猜字段。需要另做响应改写，见下方「下一步」。
+- 航旅纵横 `umehome`／`umerp` 的 `native` 接口：`rpid` 判断在真机上遇到 `$request` 不可用的报错，已暂时移除，避免误伤。
 - 未覆盖 `opactivity.umetrip.com` 等无法确认是否为广告的主机，避免误伤正常内容。
 - 不改 `dns-server`、不设 `[General]`、不引入定时任务。
 
@@ -36,11 +42,11 @@ https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Plugin/AdBlock
 - 汽水音乐的 `api5-lq.qishui.com` 曾出现 `mitm_failed`（TLS 握手失败），给 `api5-hl.qishui.com` 加 MITM 也可能失败。若启用后 App 无法加载内容，请先关闭本插件确认。
 - 如果启用了「红果短剧广告拦截」之类的插件并带有 `DOMAIN-SUFFIX,zijieapi.com,REJECT`，它会在 DNS 阶段先拒掉 `tnc*.zijieapi.com`，使汽水原插件对 TNC 的改写无法生效；本插件无法覆盖这条规则，需要停用那条规则或调整插件顺序。
 - 开屏广告可能来自本地缓存。改完规则后请杀掉 App 重开再验证。
-- 离线测试只验证规则文本和脚本分支，真实 Loon 的 MITM、HTTP/2、证书校验和 App 行为仍需真机确认。
+- 离线测试只验证规则文本，真实 Loon 的 MITM、HTTP/2、证书校验和 App 行为仍需真机确认。
 
 ## 验证方法
 
-- Loon「请求记录」中，`api5-hl.qishui.com` 和 `umestartup.umetrip.com` 等请求应出现 `mitm` 标签并命中 `REJECT`／Rewrite；没有命中时先看 MITM 是否失败。
+- Loon「请求记录」中，`api5-hl.qishui.com`、`discardrp.umetrip.com`、`umestartup.umetrip.com` 等请求应出现 `mitm` 标签并命中 `REJECT`／Rewrite；没有命中时先看 MITM 是否失败。
 - 打开汽水音乐和航旅纵横，确认开屏广告是否消失，同时检查 App 主功能是否正常。
 
 ## 下一步

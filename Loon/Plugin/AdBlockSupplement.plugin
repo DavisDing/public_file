@@ -1,5 +1,5 @@
-#!name = 去广告补充（汽水音乐 / 航旅纵横）
-#!desc = v2026.12.26.1 补充原去广告插件未覆盖的域名：汽水音乐 api5-hl.qishui.com 的广告接口，以及航旅纵横 https 的 native 接口。需与原插件同时启用。不包含番茄小说正文广告。
+#!name = 去广告补充规则
+#!desc = v2026.12.26.2 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
 #!author = DavisDing
 #!date = 2026-12-26
 #!system = iOS,iPadOS,macOS,tvOS
@@ -8,7 +8,7 @@
 
 [Rule]
 # 航旅纵横：原插件写成 ^http?://，只能匹配 http://，且只写了 startup。
-# 这里修正为 https?，并补上现在在用的 umestartup。umerp / umehome 见 [Script]，不整段拒绝。
+# 这里修正为 https?，并补上现在在用的 umestartup。不对 umehome / umerp 做响应改写。
 URL-REGEX, "^https?:\/\/(discardrp|umestartup)\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?|$)", REJECT
 
 [Rewrite]
@@ -22,9 +22,5 @@ request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/commerce\/v2\/comme
 request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/treasure\/entrance\/config(?:\?|$)/i then reject_dict(200)
 request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/listen-video\/reminder(?:\?|$)/i then reject_dict(200)
 
-[Script]
-# 航旅纵横：umehome / umerp 的 native 接口，沿用原插件的 rpid 判断返回 404。
-response if ${url} ~= /^https:\/\/(?:umehome|umerp)\.umetrip\.com\/gateway\/api\/umetrip\/native$/i then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/AdBlockSupplement/umetrip-native.js?v=2026.12.26.1") with tag="航旅纵横 native 广告", timeout=10
-
 [Mitm]
-hostname = api5-hl.qishui.com, discardrp.umetrip.com, umestartup.umetrip.com, umerp.umetrip.com, umehome.umetrip.com
+hostname = api5-hl.qishui.com, discardrp.umetrip.com, umestartup.umetrip.com

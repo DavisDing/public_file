@@ -39,4 +39,4 @@ NEEDS_CONFIRMATION — 各平台的具体功能、默认策略和验收条件尚
 
 ## 去广告补充
 
-针对已启用的原去广告插件漏拦截，另建独立补充插件，不改原插件：汽水音乐补 `api5-hl.qishui.com` 新主机，航旅纵横修正 `https` 规则并补 `umestartup`、`umerp`、`umehome`。番茄小说正文广告需要响应改写，暂不在补充插件内。
+针对已启用的原去广告插件漏拦截，另建独立补充插件，不改原插件，插件名不绑定 App：汽水音乐补 `api5-hl.qishui.com` 新主机，航旅纵横修正 `https` 规则并补 `umestartup`。航旅的 `umehome`／`umerp` response 脚本因真机 `$request` 报错已移除。番茄小说正文广告需要响应改写，暂不在补充插件内。
