@@ -63,7 +63,8 @@ async function run(arg, options) {
 
 test('插件仅监听网络变化和手动入口，默认一轮，无定时、改写或 HTTP 上传', () => {
   assert.equal((plugin.match(/^network-changed /gm) || []).length, 1);
-  assert.equal((plugin.match(/^generic /gm) || []).length, 2);
+  assert.equal((plugin.match(/^generic /gm) || []).length, 3);
+  assert.match(plugin, /"clear".*清理 DNS 测速记录/);
   assert.match(plugin, /"export".*查看并导出 DNS 报告/);
   assert.doesNotMatch(plugin, /"report"/);
   assert.match(plugin, /rounds = select,1,2,type=number/);
@@ -71,7 +72,7 @@ test('插件仅监听网络变化和手动入口，默认一轮，无定时、�
   assert.doesNotMatch(plugin, /^(cron|\[(Host|General|Mitm|Rule)\])/im);
   assert.doesNotMatch(script, /\$httpClient|\$config\.set|\.remove\(/);
   const urls = [...plugin.matchAll(/script\("([^"]+)"/g)].map(m => m[1]);
-  assert.equal(urls.length, 3);
+  assert.equal(urls.length, 4);
   for (const url of urls) {
     const path = new URL(url);
     assert.equal(path.pathname, '/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js');
@@ -129,7 +130,7 @@ test('不把缓存、超时、空响应、CNAME、协议不符或错误当作成
   assert.match(r.done[0].content, /完整样本不足/);
   assert.match(r.logs[0], /当前配置  全部缓存/);
   assert.match(r.logs[0], /系统  无成功响应  0\/3  \[超时 \/ 超时 \/ 超时\]/);
-  assert.doesNotMatch(JSON.stringify([r.notices, r.store, r.logs]), /PRIVATE_WIFI|2001:db8/);
+  assert.doesNotMatch(JSON.stringify([r.notices, r.logs, r.runs()]), /PRIVATE_WIFI|2001:db8/);
 });
 
 test('汇总显示中位数，慢但完整的样本优于不完整样本', async () => {
@@ -150,7 +151,7 @@ test('汇总显示中位数，慢但完整的样本优于不完整样本', async
   assert.match(r.done[0].content, /当前配置  30 ms/);
 });
 
-test('报告和导出不联网，最多十次且不暴露名称、散列字段、地址或原始响应', async () => {
+test('本机显示名称，脚本日志和 CSV 脱敏，查看最近十次不联网', async () => {
   const store = {};
   assert.match((await run('report', { store })).done[0].title, /暂无记录/);
   for (let i = 0; i < 11; i++) await run({ rounds: 1 }, { store, ssid: i ? network : '' });
@@ -161,13 +162,14 @@ test('报告和导出不联网，最多十次且不暴露名称、散列字段�
   assert.doesNotMatch(report.logs[0], /CSV 开始/);
   const r = await run('export', { store, noNotify: true });
   assert.equal(r.calls.length, 0);
-  assert.ok(r.logs[0].includes(r.done[0].content));
+  assert.ok(r.done[0].content.includes('网络 1（' + network + '）'));
+  assert.equal(r.logs[0].split('--- CSV 开始 ---')[1], r.done[0].content.split('--- CSV 开始 ---')[1]);
   const [details, csv] = r.logs[0].split('--- CSV 开始 ---\n');
   assert.match(details, /共 11 次 · 最近 10 次/);
   assert.equal((details.match(/  3\/3  \[/g) || []).length, 8);
   assert.match(csv, /\n--- CSV 结束 ---$/);
   assert.equal(csv.split('\n--- CSV 结束 ---')[0].split('\n').length, 12);
-  assert.doesNotMatch(JSON.stringify([r.done, r.notices, r.logs]), /PRIVATE_WIFI|2001:db8|seed|ssid|www\.|https:|223\.5/);
+  assert.doesNotMatch(JSON.stringify([r.notices, r.logs, csv]), /PRIVATE_WIFI|2001:db8|seed|ssid|www\.|https:|223\.5/);
   assert.equal(r.runs()[0].id, 0);
   await run('report', { store, time: 1800000000000 + 31 * 86400000 });
   assert.equal(r.runs().length, 0);
@@ -208,4 +210,67 @@ test('无效参数、禁用、缺失 API 和存储损坏不发请求，写入失
   assert.equal(store[historyKey], 'malformed');
   const r = await run({ rounds: 1 }, { fail: historyKey, noNotify: true });
   assert.match(r.done[0].title, /未能完成/);
+});
+
+
+test('旧记录只在网络匹配时补名，切换后仍显示之前的名称，控制字符不能伪造新行', async () => {
+  const store = {};
+  const ssid = 'Example 11+';
+  await run({ rounds: 1 }, { store, ssid });
+  const db = JSON.parse(store[historyKey]);
+  delete db.networks;
+  store[historyKey] = JSON.stringify(db);
+  const other = await run('export', { store, ssid: 'Another' });
+  assert.doesNotMatch(other.done[0].content, /Another|Example/);
+  const match = await run('export', { store, ssid });
+  assert.ok(match.done[0].content.includes('网络 1（Example 11+）'));
+  await run({ rounds: 1 }, { store, ssid: 'Guest\nWiFi' });
+  const report = await run('export', { store, ssid: null });
+  assert.ok(report.done[0].content.includes('网络 2（Guest WiFi）'));
+  assert.ok(report.done[0].content.includes('网络 1（Example 11+）'));
+  assert.doesNotMatch(JSON.stringify([report.logs, report.notices]), /Example|Guest/);
+});
+
+test('清理先预览，超时重新确认，清理只删历史，旧网络沿用编号', async () => {
+  const store = { unrelated: 'keep' };
+  const time = 1800000000000;
+  assert.match((await run('clear', { store })).done[0].title, /暂无/);
+  await run({ rounds: 1 }, { store });
+  await run({ rounds: 2 }, { store, ssid: '' });
+  const preview = await run('clear', { store, time });
+  assert.equal(preview.calls.length, 0);
+  assert.match(preview.done[0].title, /待清理 2 条/);
+  assert.match(preview.done[0].content, /网络 1（PRIVATE_WIFI） · 1 条/);
+  assert.match(preview.done[0].content, /未识别网络 · 1 条/);
+  assert.doesNotMatch(JSON.stringify([preview.logs, preview.notices]), /PRIVATE_WIFI/);
+  assert.equal(preview.runs().length, 2);
+  const late = await run('clear', { store, time: time + 30000 });
+  assert.match(late.done[0].title, /待清理/);
+  const clear = await run('clear', { store, time: time + 30001 });
+  assert.match(clear.done[0].title, /已清理 2 条/);
+  assert.equal(clear.calls.length, 0);
+  assert.deepEqual(clear.runs(), []);
+  assert.equal(store.unrelated, 'keep');
+  assert.match((await run('export', { store })).done[0].title, /暂无/);
+  await run({ rounds: 1 }, { store, ssid: 'Another' });
+  const next = await run({ rounds: 1 }, { store });
+  assert.deepEqual(next.runs().map(r => r.id), [2,1]);
+});
+
+test('新增历史取消清理确认，写入失败不报成功，清理使待执行测速失效', async () => {
+  const store = {};
+  await run({ rounds: 1 }, { store });
+  await run('clear', { store });
+  await run({ rounds: 1 }, { store });
+  const again = await run('clear', { store });
+  assert.match(again.done[0].title, /待清理 2 条/);
+  const fail = await run('clear', { store, fail: historyKey });
+  assert.match(fail.done[0].title, /未能完成/);
+  assert.equal(fail.runs().length, 2);
+  const pending = start(auto, { store, ssid: 'Another' });
+  const cleared = await run('clear', { store });
+  pending.timers[0].fn();
+  await flush();
+  assert.equal(pending.calls.length, 0);
+  assert.deepEqual(cleared.runs(), []);
 });

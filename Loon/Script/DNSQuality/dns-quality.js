@@ -1,5 +1,5 @@
-// 版本：2026.12.25.2
-// 修改时间：2026-12-25 15:27 +08:00
+// 版本：2026.12.25.3
+// 修改时间：2026-12-25 16:04 +08:00
 // Loon Build 988+。只查询固定公开域名，不更改解析或路由。
 (function () {
   'use strict';
@@ -32,7 +32,7 @@
     try {
       $notification.post(headline, title, message);
     } catch { /* 仍可查看执行日志 */ }
-    if (!automatic) return { title, content };
+    if (!automatic) return { title, content: options.localContent || content };
   }
 
   function read(key, fallback) {
@@ -47,7 +47,7 @@
   function ssid() {
     try {
       const name = JSON.parse($config.getConfig()).ssid;
-      if (typeof name === 'string' && name.trim() &&
+      if (typeof name === 'string' && name.length <= 64 && name.trim() &&
           !/^(unknown|none|wifi|wi-fi|cellular|mobile|wwan|lte|[2345]g|\(null\)|蜂窝数据|蜂窝网络|未知)$/i.test(name.trim())) return name;
     } catch { /* 可选字段不可用时不推断运营商 */ }
     return '';
@@ -70,10 +70,67 @@
       Array.isArray(r.rows) && r.rows.length === TARGETS.length && r.rows.every(row =>
         Array.isArray(row) && row.length === r.rounds * 3 && row.every(n => integer(n) || [-1, -2, -3].includes(n)));
     if (!integer(db.seed) || !integer(db.next) || !Array.isArray(db.runs) || !db.runs.every(validRun)) throw Error('history');
+    // 兼容 v1 历史。编号映射独立于样本，清理后仍能复用。
+    if (db.networks === undefined) db.networks = [];
+    if (!Array.isArray(db.networks) || !db.networks.every(n => n && integer(n.key) &&
+        integer(n.id) && n.id && typeof n.name === 'string' && n.name.length <= 64)) throw Error('networks');
+    for (const r of db.runs) {
+      if (r.id && !db.networks.some(n => n.id === r.id)) db.networks.push({ id: r.id, key: r.key, name: '' });
+    }
+    db.networks = db.networks.slice(-60);
     const previousLength = db.runs.length;
     db.runs = db.runs.filter(r => r.at >= Date.now() - 30 * DAY).slice(-60);
-    if (previousLength !== db.runs.length) write(HISTORY, db);
+    if (previousLength !== db.runs.length) {
+      delete db.confirmAt;
+      write(HISTORY, db);
+    }
     return db;
+  }
+
+  function identify(db, name, create) {
+    if (!name) return 0;
+    const key = networkKey(name, db.seed);
+    const known = db.networks.find(n => n.key === key && n.name === name) ||
+      db.networks.find(n => n.key === key && !n.name);
+    if (!known && !create) return 0;
+    const entry = known || { key, id: db.next++ };
+    if (create || !entry.name) {
+      entry.name = name;
+      db.networks = db.networks.filter(n => n.id !== entry.id).slice(-59).concat(entry);
+      if (!create) write(HISTORY, db);
+    }
+    return entry.id;
+  }
+
+  // 仅在本机手动结果中显示，脚本日志、通知和 CSV 继续使用编号。
+  function localNames(db, content) {
+    return content.replace(/网络 (\d+)/g, (label, id) => {
+      const entry = db.networks.find(n => n.id === Number(id));
+      if (!entry || !entry.name) return label;
+      const name = entry.name.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
+      return label + '（' + name + '）';
+    });
+  }
+
+  function clearRuns(db) {
+    const total = db.runs.length;
+    if (!total) return show('暂无记录', '没有需要清理的测速记录');
+    const now = Date.now();
+    if (Number.isSafeInteger(db.confirmAt) && now >= db.confirmAt && now - db.confirmAt < 30000) {
+      // 让等待中或正在查询的旧任务失效，防止其用清理前的快照回写。
+      if (!$persistentStore.write('cleared-' + now, ACTIVE)) throw Error('storage');
+      delete db.confirmAt;
+      db.runs = [];
+      write(HISTORY, db);
+      return show('已清理 ' + total + ' 条测速记录', '已保留网络编号和 Wi-Fi 名称，DNS 配置未变');
+    }
+    db.confirmAt = now;
+    write(HISTORY, db);
+    const counts = new Map();
+    for (const r of db.runs) counts.set(label(r), (counts.get(label(r)) || 0) + 1);
+    const notice = '请在 30 秒内再次运行「清理 DNS 测速记录」确认，超时自动取消';
+    const content = [notice, ...Array.from(counts, ([key, n]) => key + ' · ' + n + ' 条')].join('\n');
+    return show('待清理 ' + total + ' 条测速记录', content, { message: notice, localContent: localNames(db, content) });
   }
 
   // 每个样本只保留毫秒数，或 -1 缓存、-2 超时、-3 失败。
@@ -118,7 +175,7 @@
     return complete.length > 1 ? complete[0].name + ' ' + latency(complete[0]) : '';
   }
 
-  function display(run, historyText, csv) {
+  function display(db, run, historyText, csv) {
     const list = stats(run);
     const best = fastest(list);
     const active = list.find(s => s.index === 0);
@@ -139,8 +196,10 @@
       lines.push(s.name + '  ' + latency(s) + '  ' + ratio + '  [' + run.rows[s.index].map(sample).join(' / ') + ']');
     }
     if (historyText) lines.push('', historyText);
-    if (csv) lines.push('', '--- CSV 开始 ---', csv, '--- CSV 结束 ---');
-    return show(current + ' · ' + counts, lines.join('\n'), {
+    const appendix = csv ? '\n\n--- CSV 开始 ---\n' + csv + '\n--- CSV 结束 ---' : '';
+    const details = lines.join('\n');
+    return show(current + ' · ' + counts, details + appendix, {
+      localContent: automatic ? undefined : localNames(db, details) + appendix,
       headline: 'DNS ' + heading,
       message: label(run) + (csv ? ' · 在插件脚本输出中复制 CSV' : ' · ' + run.rounds + ' 轮 · 详情见日志')
     });
@@ -149,8 +208,9 @@
   function report(db) {
     if (!db.runs.length) return show('暂无记录', '请先运行「立即测 DNS」');
     const recent = db.runs.slice(-10).reverse();
-    const current = networkKey(ssid(), db.seed);
-    const now = current && db.runs.find(r => r.key === current);
+    const current = ssid();
+    const id = identify(db, current, false);
+    const now = id && db.runs.find(r => r.id === id);
     const network = now ? '当前为' + label(now) : current ? '当前网络暂无记录' : '当前网络未识别';
     const lines = [network + ' · 共 ' + db.runs.length + ' 次 · 最近 ' + recent.length + ' 次'];
     const csv = ['# DNSQuality v1 | ms in query order | -1 cache, -2 timeout, -3 failure | unknown networks may differ',
@@ -163,10 +223,11 @@
         run.auto ? 'auto' : 'manual', run.rounds, ...run.rows.map(row => row.join(' '))].join(','));
     }
     // 兼容旧版 report 只读入口，新版合并入口沿用 export。
-    return display(recent[0], lines.join('\n'), arg === 'export' ? csv.join('\n') : undefined);
+    return display(db, recent[0], lines.join('\n'), arg === 'export' ? csv.join('\n') : undefined);
   }
 
   async function run() {
+    if (arg === 'clear') return clearRuns(history());
     if (arg === 'report' || arg === 'export') return report(history());
     if (!arg || typeof arg !== 'object' || ![1, 2].includes(arg.rounds)) return show('未测速', '请检查插件轮数参数');
     if (automatic && arg.auto_enabled !== true) return;
@@ -184,8 +245,7 @@
     const last = db.runs[db.runs.length - 1];
     const age = last ? Date.now() - last.at : Infinity;
     if (automatic && last && last.key === key && age >= 0 && age < (key ? 30 * 60000 : 60000)) return;
-    const previous = key && db.runs.find(r => r.key === key);
-    const id = key ? (previous ? previous.id : db.next++) : 0;
+    const id = identify(db, name, true);
     const rows = TARGETS.map(() => []);
     const start = Date.now();
     const result = { at: start, key, id, auto: automatic, rounds: arg.rounds, rows };
@@ -208,9 +268,10 @@
         if (!current() || ssid() !== name) return show('测速已中止', '网络变化、任务被替换或超时，未保存不完整结果');
       }
     }
+    delete db.confirmAt;
     db.runs = db.runs.slice(-59).concat(result);
     write(HISTORY, db);
-    return display(result);
+    return display(db, result);
   }
 
   let finished = false;

@@ -16,7 +16,7 @@ Loon 客户端维护实际配置。仓库不生成、托管或同步整份配置
 
 ## DNS 质量检测
 
-[DNSQuality.plugin](../Plugin/DNSQuality.plugin) 通过网络变化事件和通用脚本调用 [DNS 测速与报告](../Script/DNSQuality/README.md)，要求 Loon Build 988+。默认一轮，可选两轮，无周期测速。结果仅在 Loon 本机存储，手动生成脱敏摘要。SSID 仅用于本机分组，缺失时标记未知。客户端继续维护真实 DNS 和内网映射。插件不修改配置或上传结果。
+[DNSQuality.plugin](../Plugin/DNSQuality.plugin) 通过网络变化事件和通用脚本调用 [DNS 测速与报告](../Script/DNSQuality/README.md)，要求 Loon Build 988+。默认一轮，可选两轮，无周期测速。结果仅在 Loon 本机存储，手动生成脱敏摘要。SSID 仅在本机保存并显示于手动结果，缺失时标记未知。日志和 CSV 使用编号。手动清理需 30 秒内再次运行，保留编号和名称。客户端继续维护真实 DNS 和内网映射。插件不修改配置或上传结果。
 
 ## 后台自动签到
 
