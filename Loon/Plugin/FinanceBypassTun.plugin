@@ -1,0 +1,20 @@
+#!name = 金融App绕过TUN
+#!desc = 让常用银行/信用卡 App 的域名绕过 Loon 的 TUN 与 HTTP 代理，由系统直接处理，避免 App 检测到 VPN 提示“检测到代理”。仅追加绕过域名，不改 DNS、分流规则或代理设置。
+#!author = DavisDing
+#!date = 2026-12-26
+#!system = iOS,iPadOS,macOS,tvOS
+#!loon_version = 3.5.1(998)
+#!type = normal
+
+[General]
+# 依据 2026-12-26 的 Loon 请求记录（这些域名原本均为 GEOIP,cn,DIRECT，未被 MITM/REJECT）：
+#   动卡空间/中信银行信用卡：*.ecitic.com、*.citicbank.com、*.citicbank.cn
+#   买单吧/交通银行：*.bankcomm.com、*.bankcomm.cn、*.bocom.cn
+#   建设银行：*.ccb.com、*.ccb.cn
+#   浦大喜奔/浦发银行：*.spdbccc.com.cn、*.spdbccc.cn、*.spdb.com.cn
+#   掌上生活/招商银行：*.cmbchina.com、*.cmbimg.cn、*.cmbimg.com
+#   中国农业银行：*.abchina.com.cn
+# bypass-tun：让这些域名绕过 Loon 的 TUN，由系统直接处理（TUN Only 模式下生效）。
+# skip-proxy：同样加入 HTTP Proxy 绕过列表，切换到 HTTP Proxy 模式时也生效。
+bypass-tun = *.ecitic.com, *.citicbank.com, *.citicbank.cn, *.bankcomm.com, *.bankcomm.cn, *.bocom.cn, *.ccb.com, *.ccb.cn, *.spdbccc.com.cn, *.spdbccc.cn, *.spdb.com.cn, *.cmbchina.com, *.cmbimg.cn, *.cmbimg.com, *.abchina.com.cn
+skip-proxy = *.ecitic.com, *.citicbank.com, *.citicbank.cn, *.bankcomm.com, *.bankcomm.cn, *.bocom.cn, *.ccb.com, *.ccb.cn, *.spdbccc.com.cn, *.spdbccc.cn, *.spdb.com.cn, *.cmbchina.com, *.cmbimg.cn, *.cmbimg.com, *.abchina.com.cn
