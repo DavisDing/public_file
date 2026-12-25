@@ -94,6 +94,7 @@ test('连续事件只运行最后一次，默认静默，手动测速和切换�
   assert.equal(b.peak(), 3);
   assert.equal(b.notices.length, 0);
   assert.match(b.logs.join(''), /阿里 DoQ/);
+  assert.match(b.logs[0], /网络 1（PRIVATE_WIFI）/);
   assert.equal((await run(auto, { store })).calls.length, 0);
   assert.equal((await run({ rounds: 1 }, { store })).calls.length, 24);
   const other = await run({ ...auto, notify_auto: true }, { store, ssid: 'SECOND_PRIVATE' });
@@ -130,7 +131,7 @@ test('不把缓存、超时、空响应、CNAME、协议不符或错误当作成
   assert.match(r.done[0].content, /完整样本不足/);
   assert.match(r.logs[0], /当前配置  全部缓存/);
   assert.match(r.logs[0], /系统  无成功响应  0\/3  \[超时 \/ 超时 \/ 超时\]/);
-  assert.doesNotMatch(JSON.stringify([r.notices, r.logs, r.runs()]), /PRIVATE_WIFI|2001:db8/);
+  assert.doesNotMatch(JSON.stringify([r.notices, r.logs, r.runs()]), /2001:db8|CNAME/);
 });
 
 test('汇总显示中位数，慢但完整的样本优于不完整样本', async () => {
@@ -151,7 +152,7 @@ test('汇总显示中位数，慢但完整的样本优于不完整样本', async
   assert.match(r.done[0].content, /当前配置  30 ms/);
 });
 
-test('本机显示名称，脚本日志和 CSV 脱敏，查看最近十次不联网', async () => {
+test('日志与 CSV 按记录显示网络名称，通知仅用编号，查看最近十次不联网', async () => {
   const store = {};
   assert.match((await run('report', { store })).done[0].title, /暂无记录/);
   for (let i = 0; i < 11; i++) await run({ rounds: 1 }, { store, ssid: i ? network : '' });
@@ -169,10 +170,25 @@ test('本机显示名称，脚本日志和 CSV 脱敏，查看最近十次不联
   assert.equal((details.match(/  3\/3  \[/g) || []).length, 8);
   assert.match(csv, /\n--- CSV 结束 ---$/);
   assert.equal(csv.split('\n--- CSV 结束 ---')[0].split('\n').length, 12);
-  assert.doesNotMatch(JSON.stringify([r.notices, r.logs, csv]), /PRIVATE_WIFI|2001:db8|seed|ssid|www\.|https:|223\.5/);
+  assert.match(details, /网络 1（PRIVATE_WIFI）/);
+  assert.match(csv, /,ssid\n/);
+  assert.equal((csv.match(/,"PRIVATE_WIFI"\n/g) || []).length, 10);
+  assert.doesNotMatch(JSON.stringify(r.notices), /PRIVATE_WIFI/);
+  assert.doesNotMatch(JSON.stringify([r.logs, csv]), /2001:db8|seed|www\.|https:|223\.5/);
   assert.equal(r.runs()[0].id, 0);
   await run('report', { store, time: 1800000000000 + 31 * 86400000 });
   assert.equal(r.runs().length, 0);
+});
+
+test('CSV 中 SSID 的逗号、引号、换行和公式前缀不会改变列结构，未知名称留空', async () => {
+  const store = {};
+  for (const ssid of ['', 'Test, "A"\nPlus+', '=1+1']) await run({ rounds: 1 }, { store, ssid });
+  const result = await run('export', { store });
+  const rows = result.logs[0].split('--- CSV 开始 ---\n')[1].split('\n');
+  assert.match(rows[2], /,"'=1\+1"$/);
+  assert.match(rows[3], /,"Test, ""A"" Plus\+"$/);
+  assert.match(rows[4], /,unknown,manual,1,.*,$/);
+  assert.equal(rows[5], '--- CSV 结束 ---');
 });
 
 test('历史最多 60 次，未识别网络不推定为蜂窝', async () => {
@@ -228,7 +244,11 @@ test('旧记录只在网络匹配时补名，切换后仍显示之前的名称�
   const report = await run('export', { store, ssid: null });
   assert.ok(report.done[0].content.includes('网络 2（Guest WiFi）'));
   assert.ok(report.done[0].content.includes('网络 1（Example 11+）'));
-  assert.doesNotMatch(JSON.stringify([report.logs, report.notices]), /Example|Guest/);
+  assert.match(report.logs[0], /网络 2（Guest WiFi）/);
+  const data = report.logs[0].split('--- CSV 开始 ---\n')[1].split('\n');
+  assert.match(data[2], /,2,manual,1,.*,"Guest WiFi"$/);
+  assert.match(data[3], /,1,manual,1,.*,"Example 11\+"$/);
+  assert.doesNotMatch(JSON.stringify(report.notices), /Example|Guest/);
 });
 
 test('清理先预览，超时重新确认，清理只删历史，旧网络沿用编号', async () => {
@@ -242,7 +262,8 @@ test('清理先预览，超时重新确认，清理只删历史，旧网络沿�
   assert.match(preview.done[0].title, /待清理 2 条/);
   assert.match(preview.done[0].content, /网络 1（PRIVATE_WIFI） · 1 条/);
   assert.match(preview.done[0].content, /未识别网络 · 1 条/);
-  assert.doesNotMatch(JSON.stringify([preview.logs, preview.notices]), /PRIVATE_WIFI/);
+  assert.match(preview.logs[0], /网络 1（PRIVATE_WIFI）/);
+  assert.doesNotMatch(JSON.stringify(preview.notices), /PRIVATE_WIFI/);
   assert.equal(preview.runs().length, 2);
   const late = await run('clear', { store, time: time + 30000 });
   assert.match(late.done[0].title, /待清理/);

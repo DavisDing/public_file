@@ -1,5 +1,5 @@
-// 版本：2026.12.25.3
-// 修改时间：2026-12-25 16:04 +08:00
+// 版本：2026.12.25.4
+// 修改时间：2026-12-25 16:25 +08:00
 // Loon Build 988+。只查询固定公开域名，不更改解析或路由。
 (function () {
   'use strict';
@@ -32,7 +32,7 @@
     try {
       $notification.post(headline, title, message);
     } catch { /* 仍可查看执行日志 */ }
-    if (!automatic) return { title, content: options.localContent || content };
+    if (!automatic) return { title, content };
   }
 
   function read(key, fallback) {
@@ -102,14 +102,24 @@
     return entry.id;
   }
 
-  // 仅在本机手动结果中显示，脚本日志、通知和 CSV 继续使用编号。
-  function localNames(db, content) {
-    return content.replace(/网络 (\d+)/g, (label, id) => {
-      const entry = db.networks.find(n => n.id === Number(id));
-      if (!entry || !entry.name) return label;
-      const name = entry.name.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
-      return label + '（' + name + '）';
-    });
+  function networkName(db, id) {
+    const entry = id && db.networks.find(n => n.id === id);
+    if (!entry) return '';
+    // 让每个名称保持在同一行，避免控制字符改变日志结构。
+    return entry.name.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
+  }
+
+  function namedLabel(db, run) {
+    const name = networkName(db, run.id);
+    return label(run) + (name ? '（' + name + '）' : '');
+  }
+
+  function csvName(db, run) {
+    const name = networkName(db, run.id);
+    if (!name) return '';
+    // 复制到表格时将可能被解释为公式的名称作为文本。
+    const text = /^\s*[=+@-]/.test(name) ? "'" + name : name;
+    return '"' + text.replace(/"/g, '""') + '"';
   }
 
   function clearRuns(db) {
@@ -127,10 +137,10 @@
     db.confirmAt = now;
     write(HISTORY, db);
     const counts = new Map();
-    for (const r of db.runs) counts.set(label(r), (counts.get(label(r)) || 0) + 1);
+    for (const r of db.runs) counts.set(r.id, (counts.get(r.id) || 0) + 1);
     const notice = '请在 30 秒内再次运行「清理 DNS 测速记录」确认，超时自动取消';
-    const content = [notice, ...Array.from(counts, ([key, n]) => key + ' · ' + n + ' 条')].join('\n');
-    return show('待清理 ' + total + ' 条测速记录', content, { message: notice, localContent: localNames(db, content) });
+    const content = [notice, ...Array.from(counts, ([id, n]) => namedLabel(db, { id }) + ' · ' + n + ' 条')].join('\n');
+    return show('待清理 ' + total + ' 条测速记录', content, { message: notice });
   }
 
   // 每个样本只保留毫秒数，或 -1 缓存、-2 超时、-3 失败。
@@ -186,7 +196,7 @@
     const heading = (historyText ? '最近' : '本次') + (best ? '最快 · ' + best : '完整样本不足');
     const current = '当前配置 ' + latency(active);
     const lines = [
-      time(run) + ' · ' + label(run) + ' · ' + (run.auto ? '自动' : '手动') + ' ' + run.rounds + ' 轮',
+      time(run) + ' · ' + namedLabel(db, run) + ' · ' + (run.auto ? '自动' : '手动') + ' ' + run.rounds + ' 轮',
       heading + ' · ' + counts,
       '',
       '中位耗时 · 成功/非缓存查询 · 各次采样（ms）'
@@ -199,7 +209,6 @@
     const appendix = csv ? '\n\n--- CSV 开始 ---\n' + csv + '\n--- CSV 结束 ---' : '';
     const details = lines.join('\n');
     return show(current + ' · ' + counts, details + appendix, {
-      localContent: automatic ? undefined : localNames(db, details) + appendix,
       headline: 'DNS ' + heading,
       message: label(run) + (csv ? ' · 在插件脚本输出中复制 CSV' : ' · ' + run.rounds + ' 轮 · 详情见日志')
     });
@@ -211,16 +220,16 @@
     const current = ssid();
     const id = identify(db, current, false);
     const now = id && db.runs.find(r => r.id === id);
-    const network = now ? '当前为' + label(now) : current ? '当前网络暂无记录' : '当前网络未识别';
+    const network = now ? '当前为' + namedLabel(db, now) : current ? '当前网络暂无记录' : '当前网络未识别';
     const lines = [network + ' · 共 ' + db.runs.length + ' 次 · 最近 ' + recent.length + ' 次'];
-    const csv = ['# DNSQuality v1 | ms in query order | -1 cache, -2 timeout, -3 failure | unknown networks may differ',
-      ['utc_hour', 'network', 'trigger', 'rounds', ...TARGETS.map(t => t[0])].join(',')];
+    const csv = ['# DNSQuality v2 | ms in query order | -1 cache, -2 timeout, -3 failure | unknown networks may differ',
+      ['utc_hour', 'network', 'trigger', 'rounds', ...TARGETS.map(t => t[0]), 'ssid'].join(',')];
     for (const run of recent) {
       const list = stats(run);
-      lines.push(time(run) + ' · ' + label(run) + ' · ' + (fastest(list) || '完整样本不足') +
+      lines.push(time(run) + ' · ' + namedLabel(db, run) + ' · ' + (fastest(list) || '完整样本不足') +
         ' · 当前配置 ' + latency(list.find(s => s.index === 0)));
       csv.push([new Date(run.at).toISOString().slice(0, 13), run.id || 'unknown',
-        run.auto ? 'auto' : 'manual', run.rounds, ...run.rows.map(row => row.join(' '))].join(','));
+        run.auto ? 'auto' : 'manual', run.rounds, ...run.rows.map(row => row.join(' ')), csvName(db, run)].join(','));
     }
     // 兼容旧版 report 只读入口，新版合并入口沿用 export。
     return display(db, recent[0], lines.join('\n'), arg === 'export' ? csv.join('\n') : undefined);
