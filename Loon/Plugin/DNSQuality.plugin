@@ -1,0 +1,18 @@
+#!name = DNS 质量检测助手
+#!desc = v2026.12.25.1 网络变化稳定 15 秒后测速，完成即停止。每轮查询 3 个公开域名，对比当前配置、系统和公共 DNS。结果仅保存在本机，手动导出可复制脱敏摘要。不会修改 DNS。
+#!author = DavisDing
+#!date = 2026-12-25
+#!system = iOS,iPadOS,macOS,tvOS
+#!loon_version = 3.5.1(988)
+#!type = normal
+
+[Argument]
+auto_enabled = switch,true,type=boolean,tag=网络切换时测速,desc=同一网络连续事件合并。关闭后仍可手动测速
+rounds = select,1,2,type=number,tag=每次测速轮数,desc=每轮 24 次查询。第二轮使用不同域名。没有定时任务
+notify_auto = switch,false,type=boolean,tag=自动测速完成通知,desc=默认静默保存。手动测速始终显示结果
+
+[Script]
+network-changed then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.1", {${auto_enabled}, ${rounds}, ${notify_auto}}) with enable=${auto_enabled}, tag="网络切换测 DNS", timeout=120
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.1", {${rounds}}) with tag="立即测 DNS", timeout=120
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.1", "report") with tag="查看 DNS 记录", timeout=10
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.25.1", "export") with tag="导出 DNS 分析摘要", timeout=10

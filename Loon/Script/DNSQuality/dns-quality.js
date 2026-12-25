@@ -1,0 +1,198 @@
+// 版本：2026.12.25.1
+// 修改时间：2026-12-25 11:26 +08:00
+// Loon Build 988+。只查询固定公开域名，不更改解析或路由。
+(function () {
+  'use strict';
+  const HISTORY = 'loon.dnsquality.history.v1';
+  const ACTIVE = 'loon.dnsquality.active.v1';
+  const DAY = 86400000;
+  const TARGETS = [
+    ['当前配置', 'auto'],
+    ['系统', 'udp', 'system'],
+    ['阿里 UDP', 'udp', '223.5.5.5'],
+    ['腾讯 UDP', 'udp', '119.29.29.29'],
+    ['阿里 DoH', 'doh', 'https://dns.alidns.com/dns-query'],
+    ['腾讯 DoH', 'doh', 'https://doh.pub/dns-query'],
+    ['阿里 DoH3', 'doh3', 'h3://223.6.6.6/dns-query'],
+    ['阿里 DoQ', 'quic', 'quic://dns.alidns.com:853']
+  ];
+  const DOMAINS = [
+    ['www.qq.com', 'www.apple.com.cn', 'www.taobao.com'],
+    ['www.baidu.com', 'www.bilibili.com', 'www.jd.com']
+  ];
+  const arg = typeof $argument === 'undefined' ? null : $argument;
+  const automatic = !!arg && typeof arg === 'object' && 'auto_enabled' in arg;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  function show(title, content, clipboard) {
+    if (automatic && !arg.notify_auto) return;
+    try {
+      if (clipboard) $notification.post('DNS 质量检测', title, content, { clipboard });
+      else $notification.post('DNS 质量检测', title, content);
+    } catch { /* 手动入口仍返回文本 */ }
+    if (!automatic) return { title, content: clipboard || content };
+  }
+
+  function read(key, fallback) {
+    const raw = $persistentStore.read(key);
+    return raw ? JSON.parse(raw) : fallback;
+  }
+
+  function write(key, value) {
+    if (!$persistentStore.write(JSON.stringify(value), key)) throw Error('storage');
+  }
+
+  function ssid() {
+    try {
+      const name = JSON.parse($config.getConfig()).ssid;
+      if (typeof name === 'string' && name.trim() &&
+          !/^(unknown|none|wifi|wi-fi|cellular|mobile|wwan|lte|[2345]g|\(null\)|蜂窝数据|蜂窝网络|未知)$/i.test(name.trim())) return name;
+    } catch { /* 可选字段不可用时不推断运营商 */ }
+    return '';
+  }
+
+  // 仅作本机分组。非安全散列，不将此值或名称放入导出。
+  function networkKey(name, seed) {
+    if (!name) return 0;
+    let n = seed;
+    for (let i = 0; i < name.length; i++) n = Math.imul(n ^ name.charCodeAt(i), 16777619);
+    return (n >>> 0) || 1;
+  }
+
+  function history() {
+    const db = read(HISTORY, { seed: Math.floor(Math.random() * 4294967296), next: 1, runs: [] });
+    // 避免损坏的旧记录被覆盖或把未知字符串带入导出。
+    const integer = n => Number.isSafeInteger(n) && n >= 0;
+    const validRun = r => r && integer(r.at) && integer(r.key) && integer(r.id) &&
+      typeof r.auto === 'boolean' && [1, 2].includes(r.rounds) &&
+      Array.isArray(r.rows) && r.rows.length === TARGETS.length && r.rows.every(row =>
+        Array.isArray(row) && row.length === r.rounds * 3 && row.every(n => integer(n) || [-1, -2, -3].includes(n)));
+    if (!integer(db.seed) || !integer(db.next) || !Array.isArray(db.runs) || !db.runs.every(validRun)) throw Error('history');
+    const previousLength = db.runs.length;
+    db.runs = db.runs.filter(r => r.at >= Date.now() - 30 * DAY).slice(-60);
+    if (previousLength !== db.runs.length) write(HISTORY, db);
+    return db;
+  }
+
+  // 每个样本只保留毫秒数，或 -1 缓存、-2 超时、-3 失败。
+  function query(target, domain) {
+    const [, protocol, server] = target;
+    const options = { domain, protocol, timeout: 2500 };
+    if (server) options.server = server;
+    return new Promise(resolve => {
+      const start = Date.now();
+      try {
+        $dns.query(options, (error, result) => {
+          if (error) return resolve(error.code === 'TIMEOUT' ? -2 : -3);
+          if (!result || (protocol !== 'auto' && result.protocol !== protocol) ||
+              !Array.isArray(result.answers) || !result.answers.some(a =>
+                a && (a.type === 'A' || a.type === 'AAAA') && typeof a.value === 'string' && a.value)) return resolve(-3);
+          if (result.fromCache === true) return resolve(-1);
+          const elapsed = Date.now() - start;
+          resolve(result.fromCache === false && elapsed >= 0 ? elapsed : -3);
+        });
+      } catch { resolve(-3); }
+    });
+  }
+
+  function stats(run) {
+    return run.rows.map((row, index) => {
+      const times = row.filter(t => t >= 0).sort((a, b) => a - b);
+      const ok = times.length, mid = Math.floor(ok / 2);
+      const median = ok ? (times[mid] + times[ok - 1 - mid]) / 2 : null;
+      const cached = row.filter(t => t === -1).length;
+      const failures = row.length - cached - ok;
+      return { name: TARGETS[index][0], ok, median, cached, failures };
+    }).sort((a, b) => a.failures - b.failures || b.ok - a.ok || a.median - b.median);
+  }
+
+  const label = run => run.id ? '网络 ' + run.id : '未识别网络';
+  function summary(run) {
+    const list = stats(run);
+    const eligible = list.filter(s => !s.failures && !s.cached);
+    const headline = eligible.length > 1 ? '本次最快 · ' + eligible[0].name : '完整样本不足，暂不推荐';
+    const lines = list.map(s => s.name + '  ' + (s.ok ? s.median + ' ms' : '—') +
+      (s.ok + s.failures ? '  ' + s.ok + '/' + (s.ok + s.failures) : '') + (s.cached ? '  缓存 ' + s.cached : ''));
+    return headline + '\n中位耗时 · 成功/非缓存查询\n' + lines.join('\n');
+  }
+
+  function report(db) {
+    if (!db.runs.length) return show('暂无记录', '请先运行「立即测 DNS」');
+    const recent = db.runs.slice().reverse();
+    if (arg === 'export') {
+      const csv = ['# DNSQuality v1 | ms in query order | -1 cache, -2 timeout, -3 failure | unknown networks may differ',
+        ['utc_hour', 'network', 'trigger', 'rounds', ...TARGETS.map(t => t[0])].join(',')];
+      for (const run of recent.slice(0, 10)) {
+        csv.push([new Date(run.at).toISOString().slice(0, 13), run.id || 'unknown',
+          run.auto ? 'auto' : 'manual', run.rounds, ...run.rows.map(row => row.join(' '))].join(','));
+      }
+      return show('点击通知复制最近 ' + (csv.length - 2) + ' 次摘要', '包含 UTC 小时、网络编号及采样结果。粘贴前请检查内容。', csv.join('\n'));
+    }
+    const current = networkKey(ssid(), db.seed);
+    const last = recent[0];
+    const now = current && recent.find(r => r.key === current);
+    const heading = now ? '当前为' + label(now) : current ? '当前网络暂无记录' : '当前网络未识别';
+    const lines = recent.slice(0, 6).map(r => {
+      const best = stats(r).filter(s => !s.failures && !s.cached);
+      return new Date(r.at).toISOString().slice(5, 16).replace('T', ' ') + 'Z ' + label(r) + ' ' +
+        (best.length > 1 ? best[0].name + ' ' + best[0].median + ' ms' : '样本不足');
+    });
+    return show(heading + ' · 共 ' + recent.length + ' 次', '最近一次 · ' + label(last) + '\n' + summary(last) + '\n' + lines.join('\n'));
+  }
+
+  async function run() {
+    if (arg === 'report' || arg === 'export') return report(history());
+    if (!arg || typeof arg !== 'object' || ![1, 2].includes(arg.rounds)) return show('未测速', '请检查插件轮数参数');
+    if (automatic && arg.auto_enabled !== true) return;
+    if (typeof $dns === 'undefined' || !$dns || typeof $dns.query !== 'function') return show('无法测速', '需要 Loon Build 988 或更高版本');
+
+    // 网络切换时先合并连续事件。新一轮或手动测速会令旧任务停止派发查询。
+    const token = Date.now() + '-' + Math.random();
+    const owner = () => $persistentStore.read(ACTIVE) === token;
+    if (!$persistentStore.write(token, ACTIVE)) throw Error('storage');
+    if (automatic) await wait(15000);
+    if (!owner()) return;
+    const db = history();
+    const name = ssid();
+    const key = networkKey(name, db.seed);
+    const last = db.runs[db.runs.length - 1];
+    const age = last ? Date.now() - last.at : Infinity;
+    if (automatic && last && last.key === key && age >= 0 && age < (key ? 30 * 60000 : 60000)) return;
+    const previous = key && db.runs.find(r => r.key === key);
+    const id = key ? (previous ? previous.id : db.next++) : 0;
+    const rows = TARGETS.map(() => []);
+    const start = Date.now();
+    const result = { at: start, key, id, auto: automatic, rounds: arg.rounds, rows };
+    const current = () => !finished && owner() && Date.now() - start < 90000;
+    // DNS 内部重试可能延长等待。整批超时时停止派发并丢弃部分样本。
+    setTimeout(() => {
+      if (!finished) finish(show('测速超时', '未保存不完整结果'));
+    }, 90000);
+    for (let round = 0; round < arg.rounds; round++) {
+      for (const domain of DOMAINS[round]) {
+        let index = 0;
+        async function worker() {
+          while (index < TARGETS.length && current()) {
+            const i = index++;
+            rows[i].push(await query(TARGETS[i], domain));
+          }
+        }
+        await Promise.all([worker(), worker(), worker()]);
+        if (finished) return;
+        if (!current() || ssid() !== name) return show('测速已中止', '网络变化、任务被替换或超时，未保存不完整结果');
+      }
+    }
+    db.runs = db.runs.slice(-59).concat(result);
+    write(HISTORY, db);
+    return show(label(result) + ' · ' + arg.rounds + ' 轮', summary(result));
+  }
+
+  let finished = false;
+  function finish(result) {
+    if (finished) return;
+    finished = true;
+    if (result) $done(result);
+    else $done();
+  }
+  run().catch(() => show('未能完成', '请检查 Loon 本机存储与脚本权限，未覆盖损坏的历史记录')).then(finish);
+})();

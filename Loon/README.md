@@ -2,6 +2,12 @@
 
 本目录收录 iOS、macOS 和 tvOS 的 Loon 资源。优先支持 iPhone 和 iPad。
 
+## DNS 质量检测
+
+[使用说明](Script/DNSQuality/README.md) · [插件文件](Plugin/DNSQuality.plugin)
+
+网络变化后测一轮或两轮，也可手动执行。测完即停，结果保存在本机，支持手动复制脱敏分析摘要。不会自动修改 DNS。发布时一并发布 `Script/DNSQuality/dns-quality.js`。
+
 ## 后台自动签到
 
 [使用说明](Script/SignIn/README.md) · [插件文件](Plugin/SignInAuto.plugin) · [第三方声明](Script/SignIn/NOTICE.md)

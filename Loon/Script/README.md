@@ -4,4 +4,5 @@
 
 | 功能 | 插件 | 文档 |
 | --- | --- | --- |
+| DNS 质量检测 | [DNSQuality.plugin](../Plugin/DNSQuality.plugin) | [使用说明](DNSQuality/README.md) |
 | 后台自动签到 | [SignInAuto.plugin](../Plugin/SignInAuto.plugin) | [使用说明](SignIn/README.md) · [第三方声明](SignIn/NOTICE.md) · [许可证](SignIn/LICENSE) |

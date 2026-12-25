@@ -5,6 +5,7 @@
 ## Loon
 
 - [目录与维护说明](Loon/README.md)
+- [DNS 质量检测使用说明](Loon/Script/DNSQuality/README.md) · [插件文件](Loon/Plugin/DNSQuality.plugin)
 - [后台自动签到使用说明](Loon/Script/SignIn/README.md) · [插件文件](Loon/Plugin/SignInAuto.plugin)
 
 Loon 配置直接在客户端维护，不通过 GitHub 托管或同步。个人域名、公司内部规则、节点订阅地址、账户凭据和证书私钥仅保存在本机。
