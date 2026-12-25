@@ -39,4 +39,4 @@ NEEDS_CONFIRMATION — 各平台的具体功能、默认策略和验收条件尚
 
 ## 去广告补充
 
-针对已启用的原去广告插件漏拦截，另建独立补充插件，不改原插件，插件名不绑定 App：汽水音乐补 `api5-hl.qishui.com` 新主机，航旅纵横修正 `https` 规则并补 `umestartup`。航旅的 `umehome`／`umerp` response 脚本因真机 `$request` 报错已移除。番茄小说正文广告需要响应改写，暂不在补充插件内。
+针对已启用的原去广告插件漏拦截，另建独立补充插件，不改原插件，插件名不绑定 App。当前只补航旅纵横：修正 `https` 规则（`discardrp`），并对 `sns.umetrip.com` 的 native 请求按 `rpid=1000019` 拦截开屏。汽水音乐的 `api5-hl.qishui.com` MITM/Rewrite 于 2026-12-26 实测全部握手失败且从未命中，已移除，不再用 Loon MITM 去汽水广告。航旅的 `umehome`／`umerp` response 脚本因真机 `$request` 报错已移除。番茄小说正文广告需要响应改写，暂不在补充插件内。

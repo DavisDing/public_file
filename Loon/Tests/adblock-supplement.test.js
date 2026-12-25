@@ -15,12 +15,13 @@ test('补充插件使用通用名称，只包含 MITM、URL 规则、Rewrite，�
   assert.doesNotMatch(plugin, /\$httpClient|\$config\.set|script\("/);
 });
 
-test('MITM 只保留实际需要的汽水音乐、discardrp 与 sns，不再探测其它主机', () => {
+test('MITM 只保留航旅纵横需要的 discardrp 与 sns，不再包含汽水音乐或探测主机', () => {
   const m = plugin.match(/^hostname = (.+)$/m);
   assert.ok(m);
   const hosts = m[1].split(',').map(s => s.trim());
-  for (const h of ['api5-hl.qishui.com', 'discardrp.umetrip.com', 'sns.umetrip.com']) {
-    assert.ok(hosts.includes(h), h);
+  assert.deepEqual([...hosts].sort(), ['discardrp.umetrip.com', 'sns.umetrip.com']);
+  for (const h of ['api5-hl.qishui.com', 'api5-lq.qishui.com', 'api.qishui.com']) {
+    assert.ok(!hosts.includes(h), h);
   }
   assert.ok(!hosts.includes('umehome.umetrip.com'));
   assert.ok(!hosts.includes('umerp.umetrip.com'));
@@ -55,19 +56,10 @@ test('航旅 URL-REGEX 同时匹配 http/https、discardrp/umestartup 和 native
   ]) assert.ok(!re.test(u), u);
 });
 
-test('汽水 Rewrite 只针对 api5-hl 的广告接口，不碰旧主机或内容接口', () => {
-  const regexes = [...plugin.matchAll(/^request if \$\{url\} ~= \/(.+)\/i then reject_dict\(200\)$/gm)].map(m => new RegExp(m[1], 'i'));
-  assert.equal(regexes.length, 7);
-  for (const u of [
-    'https://api5-hl.qishui.com/luna/ads/splash?x=1',
-    'https://api5-hl.qishui.com/luna/media_ads?x=1',
-    'https://api5-hl.qishui.com/luna/commerce/upsells_config?x=1',
-    'https://api5-hl.qishui.com/luna/commerce/v2/commerce_info?x=1'
-  ]) assert.ok(regexes.some(re => re.test(u)), u);
-  for (const u of [
-    'https://api5-lq.qishui.com/luna/ads/splash',
-    'https://api5-hl.qishui.com/luna/adsx',
-    'https://api5-hl.qishui.com/luna/feed/song-tab?x=1',
-    'https://api5-hl.qishui.com/luna/me?x=1'
-  ]) assert.ok(regexes.every(re => !re.test(u)), u);
+test('已移除汽水音乐规则：不再对 qishui 做 MITM 或 Rewrite', () => {
+  // 真机实测 api5-hl.qishui.com 全部 mitm_failed，Rewrite 从未命中；
+  // 保留这些规则只会继续产生失败请求，因此不再包含。
+  assert.doesNotMatch(plugin, /qishui/i);
+  assert.doesNotMatch(plugin, /reject_dict\(200\)/);
+  assert.equal(plugin.match(/^request if /gm)?.length, 1);
 });

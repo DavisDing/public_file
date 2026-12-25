@@ -12,7 +12,7 @@
 
 [使用说明](Script/AdBlockSupplement/README.md) · [插件文件](Plugin/AdBlockSupplement.plugin)
 
-独立补充原去广告插件没有覆盖的新域名：汽水音乐的 `api5-hl.qishui.com` 广告接口，以及航旅纵横 `https` 的 native 接口。原插件需保持启用；番茄小说正文广告需要响应改写，暂未包含。插件名不绑定 App，后续可继续补充其他 App。
+独立补充原去广告插件没有覆盖的新域名，当前保留航旅纵横 `https` 的 native 接口与 `sns.umetrip.com` 开屏。汽水音乐的 MITM 改写因真机握手失败已移除。原插件需保持启用；番茄小说正文广告需要响应改写，暂未包含。插件名不绑定 App，后续可继续补充其他 App。
 
 ## 后台自动签到
 

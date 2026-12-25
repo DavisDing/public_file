@@ -36,4 +36,4 @@ B站直播签到活动已下线，自动签到中已移除该功能：没有直�
 
 ## 去广告补充
 
-[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 是独立补充插件，需与原去广告插件同时启用，插件名不绑定 App。依据 Loon 请求记录补充：汽水音乐新主机 `api5-hl.qishui.com` 的广告接口；航旅纵横 `discardrp`、`umestartup` 的 `https` native 接口（修正 `^http?://` 正则并补 `umestartup`）。真机曾反馈 response 脚本 `$request` 不可用，已移除 `umehome`、`umerp` 的 rpid 判断和对应 MITM 主机。番茄小说正文广告需要响应改写，不在本插件内。离线测试为 `Tests/adblock-supplement.test.js`，真机 MITM 与 App 行为未验收。
+[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 是独立补充插件，需与原去广告插件同时启用，插件名不绑定 App。当前只保留航旅纵横：`discardrp` 的 `https` native `URL-REGEX` `REJECT`，以及 `sns.umetrip.com` 的 native 响应按请求头 `rpid == "1000019"` `reject(404)`。汽水音乐曾补 `api5-hl.qishui.com` 的 MITM 与 Rewrite，2026-12-26 通过 Loon MCP 实测该主机请求全部 `mitm_failed`、Rewrite 从未命中；暂停抓包后 App 改走 `api3-hl.qishui.com` 才恢复，但广告回来，因此已移除汽水规则。Loon 抓包开启时会临时把所有域名加入 MITM（`extraMitmHosts=*`），排查去广告前必须先暂停抓包。`红果短剧广告拦截` 的 `DOMAIN-SUFFIX,zijieapi.com,REJECT` 会拒掉 `tnc*.zijieapi.com`，原汽水插件的 TNC 改写无法生效；TNC 主机也已有 MITM 握手失败记录。真机曾反馈 response 脚本 `$request` 不可用，已移除 `umehome`、`umerp` 的 rpid 判断和对应 MITM 主机。番茄小说正文广告需要响应改写，不在本插件内。离线测试为 `Tests/adblock-supplement.test.js`，真机 MITM 与 App 行为未验收。

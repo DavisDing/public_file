@@ -1,5 +1,5 @@
 #!name = 去广告补充规则
-#!desc = v2026.12.26.5 补充原去广告插件未覆盖的域名和规则（当前包含汽水音乐、航旅纵横）。需与原插件同时启用。不包含番茄小说正文广告。
+#!desc = v2026.12.26.6 补充原去广告插件未覆盖的域名和规则（当前仅航旅纵横）。需与原插件同时启用。汽水音乐因 MITM 握手失败已移除；不包含番茄小说正文广告。
 #!author = DavisDing
 #!date = 2026-12-26
 #!system = iOS,iPadOS,macOS,tvOS
@@ -12,19 +12,9 @@
 URL-REGEX, "^https?:\/\/discardrp\.umetrip\.com\/gateway\/api\/umetrip\/native(?:\?|$)", REJECT
 
 [Rewrite]
-# 汽水音乐：原插件只覆盖 api.qishui.com / api5-lq.qishui.com / beta-luna.douyin.com。
-# 现在主 API 是 api5-hl.qishui.com，按原插件对旧域名的同样方式处理这些广告接口。
-request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/ads\//i then reject_dict(200)
-request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/media_ads(?:\?|$)/i then reject_dict(200)
-request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/activities(?:\?|$)/i then reject_dict(200)
-request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/commerce\/upsells(?:_config)?(?:\?|$)/i then reject_dict(200)
-request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/commerce\/v2\/commerce_info(?:\?|$)/i then reject_dict(200)
-request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/treasure\/entrance\/config(?:\?|$)/i then reject_dict(200)
-request if ${url} ~= /^https:\/\/api5-hl\.qishui\.com\/luna\/listen-video\/reminder(?:\?|$)/i then reject_dict(200)
-
 # 航旅纵横开屏：sns.umetrip.com 的 native 接口按请求头 rpid 区分页面，1000019 是「开屏页」。
 # 只对该 rpid 返回 404，其它 sns 页面不受影响。
 request if ${url} ~= /^https:\/\/sns\.umetrip\.com\/gateway\/api\/umetrip\/native$/i && ${request.header['rpid']} == "1000019" then reject(404)
 
 [Mitm]
-hostname = api5-hl.qishui.com, discardrp.umetrip.com, sns.umetrip.com
+hostname = discardrp.umetrip.com, sns.umetrip.com

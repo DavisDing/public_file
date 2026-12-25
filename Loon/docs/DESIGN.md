@@ -26,4 +26,4 @@ Loon 插件参数控件是静态配置，脚本没有回写控件文字的接口
 
 ## 去广告补充
 
-[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 只补原插件未覆盖的域名与规则：MITM hostname、URL-REGEX REJECT、汽水音乐的 Rewrite。插件名不绑定 App。航旅的 `umehome`／`umerp` response 脚本因真机报 `$request` 不可用已移除；不写 `[General]`、不改 DNS、无定时任务。番茄正文广告需要响应改写，暂未实现。详见[说明](../Script/AdBlockSupplement/README.md)。
+[AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 只补原插件未覆盖的域名与规则：MITM hostname、URL-REGEX REJECT。插件名不绑定 App。当前保留航旅纵横的 `discardrp` https native `REJECT` 和 `sns.umetrip.com` 的 `rpid=1000019` 开屏 `reject(404)`；汽水音乐的 `api5-hl.qishui.com` MITM/Rewrite 因真机握手失败、Rewrite 从未命中已移除。航旅的 `umehome`／`umerp` response 脚本因真机报 `$request` 不可用已移除；不写 `[General]`、不改 DNS、无定时任务。番茄正文广告需要响应改写，暂未实现。详见[说明](../Script/AdBlockSupplement/README.md)。
