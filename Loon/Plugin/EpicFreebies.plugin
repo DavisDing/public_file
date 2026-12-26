@@ -1,0 +1,25 @@
+#!name = Epic 喜加一助手
+#!desc = v2026.12.26.1 自动领取 Epic 每周免费游戏。首次使用打开「采集 Epic 登录态」开关并按说明登录，看到保存成功通知后关闭开关。每日两次检查，仅兑换码或需网页确认的条目会提示手动领取。
+#!author = DavisDing
+#!date = 2026-12-26
+#!system = iOS,iPadOS,macOS,tvOS
+#!loon_version = 3.5.1(983)
+#!type = normal
+
+[Argument]
+capture_enabled = switch,false,type=boolean,tag=采集 Epic 登录态,desc=首次或授权失效时打开；按说明完成 Epic 登录并看到保存成功通知后关闭。自动领取任务始终启用
+
+[Script]
+# 版本：2026.12.26.1；修改时间：2026-12-26 12:50 +08:00
+# 手动检查并领取；无待领取或全已拥有时也显示结果。
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/EpicFreebies/epic-free-games.js?v=2026.12.26.1") with tag="立即检查并领取 Epic 喜加一", timeout=75
+# 手动查看本机授权状态；不刷新令牌。
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/EpicFreebies/epic-free-games.js?v=2026.12.26.1", "status") with tag="查看 Epic 登录态", timeout=30
+# 每日本地时间 08:20、20:20 自动检查；已拥有或已记录领取时静默。
+cron "20 8,20 * * *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/EpicFreebies/epic-free-games.js?v=2026.12.26.1", "auto") with tag="Epic 喜加一自动领取", timeout=75
+
+# 登录态采集：受「采集 Epic 登录态」开关控制，成功或失败都原样放行登录响应。
+response if ${url} ~= /^https:\/\/www\.epicgames\.com\/id\/api\/redirect\?.*clientId=34a02cf8f4414e29b15921876da36f9a(?:&|$)/ then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/EpicFreebies/cookie-epic.js?v=2026.12.26.1") with enable=${capture_enabled}, requires_body=true, tag="Epic 登录态获取"
+
+[Mitm]
+hostname = www.epicgames.com

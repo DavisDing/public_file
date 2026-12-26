@@ -34,6 +34,14 @@ B站直播签到活动已下线，自动签到中已移除该功能：没有直�
 
 语法参考 [Loon 官方文档](https://nsloon.app/docs/intro)。涉及平台差异时分别核对客户端支持情况。
 
+## Epic 喜加一助手
+
+[Epic 喜加一助手](../Plugin/EpicFreebies.plugin) 引用 [EpicFreebies 脚本](../Script/EpicFreebies/README.md) 中的 `cookie-epic.js` 与 `epic-free-games.js`。插件内「采集 Epic 登录态」开关控制一条 `www.epicgames.com/id/api/redirect` 的 MITM 响应规则；`cookie-epic.js` 把登录跳转响应里的 32 位 `authorizationCode` 通过公开 Launcher OAuth 客户端换为令牌，只在本机保存 `loon.epic.session`（访问令牌、刷新令牌、账号 ID、到期时间、采集时间），不保存密码或显示名。采集成功后关闭开关，日常任务不需要 MITM。
+
+`epic-free-games.js` 的 Cron（本地时间每日 08:20、20:20）与手动入口读取 `freeGamesPromotions` 的 `zh-CN` / `CN` 列表，只处理当前活动期内价格为 0 的条目；`isCodeRedemptionOnly` 或接口要求验证码/网页确认的条目只提示手动领取，不尝试绕过。普通 0 元条目调用 Launcher `quickPurchase`，成功后在本机 `loon.epic.claimed.v1` 按 `accountId` 记录 `offerId`（保留 30 天、最多 60 条），避免重复下单。访问令牌临期才刷新并以单键记录保存轮换后的令牌；只读列表与状态校验最多重试一次，刷新、领取写请求不自动重试；领取返回 401 时刷新一次后仅重试同一项。通知和日志只使用固定状态、计数、清洗后的游戏标题与时间，不输出令牌、授权码或原始响应。
+
+离线测试为 [epic-freebies.test.js](../Tests/epic-freebies.test.js)。2026-12-26 已通过 Node 离线测试、无凭据公开端点探测，并在本机 macOS Loon MCP 运行未登录/无响应分支；但尚未用真实 Epic 账号验证授权码换取、刷新令牌轮换或 `quickPurchase` 到账，也未在 iOS、tvOS Loon 客户端或 macOS 真实会话中验收；`quickPurchase` 属客户端流程而非稳定公开 API，真实账号结果以 Epic 官方库为准。
+
 ## 去广告补充
 
 [AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 是独立补充插件，需与原去广告插件同时启用，插件名不绑定 App。当前只保留航旅纵横：`discardrp` 的 `https` native `URL-REGEX` `REJECT`，以及 `sns.umetrip.com` 的 native 响应按请求头 `rpid == "1000019"` `reject(404)`。汽水音乐曾补 `api5-hl.qishui.com` 的 MITM 与 Rewrite，2026-12-26 通过 Loon MCP 实测该主机请求全部 `mitm_failed`、Rewrite 从未命中；暂停抓包后 App 改走 `api3-hl.qishui.com` 才恢复，但广告回来，因此已移除汽水规则。Loon 抓包开启时会临时把所有域名加入 MITM（`extraMitmHosts=*`），排查去广告前必须先暂停抓包。`红果短剧广告拦截` 的 `DOMAIN-SUFFIX,zijieapi.com,REJECT` 会拒掉 `tnc*.zijieapi.com`，原汽水插件的 TNC 改写无法生效；TNC 主机也已有 MITM 握手失败记录。真机曾反馈 response 脚本 `$request` 不可用，已移除 `umehome`、`umerp` 的 rpid 判断和对应 MITM 主机。番茄小说正文广告需要响应改写，不在本插件内。离线测试为 `Tests/adblock-supplement.test.js`，真机 MITM 与 App 行为未验收。

@@ -20,6 +20,12 @@
 
 当前维护的插件覆盖 B站、IT之家、百度网盘、阿里云盘和拼多多。首次采集登录态时需要 MITM，采集完成后请关闭插件内的采集开关。日常签到无需 MITM。实际效果仍需在各平台客户端验证。
 
+## Epic 喜加一助手
+
+[使用说明](Script/EpicFreebies/README.md) · [插件文件](Plugin/EpicFreebies.plugin) · [第三方声明](Script/EpicFreebies/NOTICE.md)
+
+首次采集 Epic 登录态时需要 MITM，保存成功后关闭「采集 Epic 登录态」开关。每日 08:20、20:20 检查免费列表，并用 Epic Launcher OAuth 会话领取活动期内的 0 元优惠；仅兑换码或需要网页确认的条目会提示手动领取。真实账号领取与 iOS 真机效果尚未验收。
+
 ## 目录
 
 | 目录 | 内容 |
@@ -44,6 +50,6 @@
 
 在仓库的 `Loon/` 目录运行 `node --test Tests/*.test.js`。测试使用本地样例，不会访问真实账户。
 
-将 `Plugin/SignInAuto.plugin` 和 `Script/SignIn/` 一起发布。插件中的 Raw 地址指向 `DavisDing/public_file` 的 `main` 分支，区分大小写。提交前请确认变更列表不含本地发布包、私有配置或凭据。
+将 `Plugin/SignInAuto.plugin` 和 `Script/SignIn/` 一起发布；将 `Plugin/EpicFreebies.plugin` 和 `Script/EpicFreebies/` 一起发布。插件中的 Raw 地址指向 `DavisDing/public_file` 的 `main` 分支，区分大小写。提交前请确认变更列表不含本地发布包、私有配置或凭据。
 
 [Loon 官网](https://nsloon.app) · [官方文档](https://nsloon.app/docs/intro)

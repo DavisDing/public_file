@@ -24,6 +24,16 @@ Loon 插件参数控件是静态配置，脚本没有回写控件文字的接口
 
 `$httpClient` 调用和响应状态通过本地测试替身验证；通知只写固定说明、状态码与计数，不包含服务端自由文本。只读状态查询遇到瞬时网络错误或 429/5xx 时最多重试一次，签到和领取等写操作不自动重试。登录态保存键为本机 Loon 持久化存储，不属于仓库配置。客户端证书、MitM 和实际账号结果需要在 iOS、macOS、tvOS 上分别验收。
 
+## Epic 喜加一助手
+
+[EpicFreebies.plugin](../Plugin/EpicFreebies.plugin) 内置默认关闭的「采集 Epic 登录态」开关，控制一条匹配 `www.epicgames.com/id/api/redirect` 且限定 Launcher `clientId` 的 MITM 响应规则。`cookie-epic.js` 只读响应体中的 32 位 `authorizationCode`，通过公开 Launcher OAuth 客户端换取令牌，保存 `loon.epic.session` 后始终用 `$done({})` 原样放行；采集失败只显示固定说明或 HTTP 状态码。开关关闭后不采集，自动任务不受影响。
+
+`epic-free-games.js` 的 Cron（`20 8,20 * * *`）和两个 Generic 入口共用。领取流程先读公开 `freeGamesPromotions`（`zh-CN` / `CN`），只保留活动期内 `discountPrice=0`、`discountPercentage=0` 的条目并按 `offerId` 去重；`isCodeRedemptionOnly` 不进入快速领取。其它条目用 `loon.epic.session` 的访问令牌调用 Launcher `quickPurchase`，访问令牌在到期前 5 分钟内才刷新并保存轮换后的刷新令牌。成功后写入按 `accountId` 隔离的本机记录 `loon.epic.claimed.v1`（30 天、最多 60 条），自动运行对已拥有或本机已记录条目静默；手动入口始终给出结果。
+
+错误处理优先停止而非重试写操作：免费列表和状态校验等只读 GET 遇到网络错误、429 或 5xx 最多等待后重试一次；令牌刷新、`quickPurchase` 的网络错误或 5xx 不重试并停止后续条目。领取遇到 401 时先刷新一次再重试同一项；刷新失败或新令牌保存失败立即中止。仅兑换码、验证码/网页确认要求计为手动；已拥有单独计数；只有 HTTP 2xx 且响应体没有错误标记才计为已领取，不额外虚构复查结果。通知最多列出 6 个清洗、截断后的游戏标题，其余只显示数量；凭据、授权码、请求头和原始响应不进通知和日志。
+
+平台实现与验证顺序保持 iOS → macOS → tvOS。当前生态接口以社区参考的 Launcher OAuth 与 `quickPurchase` 流程为准；macOS Loon 仅运行了未登录/无响应分支，真实账号流程与 iOS、tvOS 客户端结果尚未验收，不能把 Node 离线模拟或未登录分支等同于真机领取成功。
+
 ## 去广告补充
 
 [AdBlockSupplement.plugin](../Plugin/AdBlockSupplement.plugin) 只补原插件未覆盖的域名与规则：MITM hostname、URL-REGEX REJECT。插件名不绑定 App。当前保留航旅纵横的 `discardrp` https native `REJECT` 和 `sns.umetrip.com` 的 `rpid=1000019` 开屏 `reject(404)`；汽水音乐的 `api5-hl.qishui.com` MITM/Rewrite 因真机握手失败、Rewrite 从未命中已移除。航旅的 `umehome`／`umerp` response 脚本因真机报 `$request` 不可用已移除；不写 `[General]`、不改 DNS、无定时任务。番茄正文广告需要响应改写，暂未实现。详见[说明](../Script/AdBlockSupplement/README.md)。
