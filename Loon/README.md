@@ -6,7 +6,7 @@
 
 [使用说明](Script/DNSQuality/README.md) · [插件文件](Plugin/DNSQuality.plugin)
 
-网络变化后测一轮或两轮，也可手动执行。测完即停，结果保存在本机，支持手动复制含 Wi-Fi 名称的分析摘要。不会自动修改 DNS。导出报告和清理记录不注册为节点长按入口，需要时从插件脚本手动调用。发布时一并发布 `Script/DNSQuality/dns-quality.js`。
+网络变化后测一轮或两轮，也可手动执行。测完即停，结果保存在本机，支持手动复制含 Wi-Fi 名称的分析摘要。不会自动修改 DNS。导出报告和清理记录保留在插件脚本列表手动运行，不进入节点长按。发布时一并发布 `Script/DNSQuality/dns-quality.js`。
 
 ## 去广告补充规则
 

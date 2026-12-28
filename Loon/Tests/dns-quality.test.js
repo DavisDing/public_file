@@ -61,22 +61,25 @@ async function run(arg, options) {
   return result;
 }
 
-test('插件仅注册网络变化和立即测 DNS，导出与清理不进入节点长按，无定时、改写或 HTTP 上传', () => {
+test('插件保留网络变化与立即测 DNS，导出和清理作为手动 cron 入口，不进入节点长按，无 HTTP 上传', () => {
   assert.equal((plugin.match(/^network-changed /gm) || []).length, 1);
   assert.equal((plugin.match(/^generic /gm) || []).length, 1);
   assert.match(plugin, /^generic then script\(.*"立即测 DNS", timeout=120$/m);
-  assert.doesNotMatch(plugin, /"export"|"clear"|maintenance_enabled|维护入口/);
-  assert.doesNotMatch(plugin, /查看并导出 DNS 报告|清理 DNS 测速记录/);
+  assert.doesNotMatch(plugin, /^generic .*"(?:export|clear)"/m);
+  assert.equal((plugin.match(/^cron /gm) || []).length, 2);
+  assert.match(plugin, /^cron "0 0 0 29 2 \*" then script\(.*"export"\) with tag="查看并导出 DNS 报告", timeout=10$/m);
+  assert.match(plugin, /^cron "0 0 0 29 2 \*" then script\(.*"clear"\) with tag="清理 DNS 测速记录", timeout=10$/m);
+  assert.doesNotMatch(plugin, /^cron .*enable=|maintenance_enabled|显示 DNS 维护入口/m);
   assert.doesNotMatch(plugin, /"report"/);
-  assert.match(plugin, /^#!desc = v2026\.12\.26\.2 /m);
+  assert.match(plugin, /^#!desc = v2026\.12\.28\.1 /m);
   assert.match(plugin, /rounds = select,1,2,type=number/);
   assert.match(plugin, /enable=\$\{auto_enabled\}/);
-  assert.doesNotMatch(plugin, /^(cron|\[(Host|General|Mitm|Rule)\])/im);
+  assert.doesNotMatch(plugin, /^\[(Host|General|Mitm|Rule)\]/im);
   assert.doesNotMatch(script, /\$httpClient|\$config\.set|\.remove\(/);
   assert.match(script, /arg === 'export'/);
   assert.match(script, /arg === 'clear'/);
   const urls = [...plugin.matchAll(/script\("([^"]+)"/g)].map(m => m[1]);
-  assert.equal(urls.length, 2);
+  assert.equal(urls.length, 4);
   for (const url of urls) {
     const path = new URL(url);
     assert.equal(path.pathname, '/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js');

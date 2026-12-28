@@ -1,7 +1,7 @@
 #!name = DNS 质量检测助手
-#!desc = v2026.12.26.2 网络变化稳定 15 秒后测速，完成即停止。可选自动加测 Cloudflare 和 Google DoH，默认关闭。手动可选国际域名、国际 DNS 和两个自定义解析地址。导出报告和清理记录不注册为节点长按入口，脚本内保留手动调用参数。不会修改 DNS。
+#!desc = v2026.12.28.1 网络变化稳定 15 秒后测速，完成即停止。可选自动加测 Cloudflare 和 Google DoH，默认关闭。手动可选国际域名、国际 DNS 和两个自定义解析地址。查看并导出报告、清理记录保留在插件脚本列表手动运行，不进入节点长按。不会修改 DNS。
 #!author = DavisDing
-#!date = 2026-12-26
+#!date = 2026-12-28
 #!system = iOS,iPadOS,macOS,tvOS
 #!loon_version = 3.5.1(988)
 #!type = normal
@@ -18,5 +18,9 @@ custom_1 = input,"",type=string,tag=手动加测 DNS 1,desc=可留空。填单�
 custom_2 = input,"",type=string,tag=手动加测 DNS 2,desc=同上。报告按栏位显示，地址只在插件参数中填写
 
 [Script]
-network-changed then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.26.2", {${auto_enabled}, ${rounds}, ${notify_auto}, ${auto_extra_public}}) with enable=${auto_enabled}, tag="网络切换测 DNS", timeout=120
-generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.26.2", {${rounds}, ${sample_set}, ${extra_public}, ${custom_1}, ${custom_2}}) with tag="立即测 DNS", timeout=120
+network-changed then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.28.1", {${auto_enabled}, ${rounds}, ${notify_auto}, ${auto_extra_public}}) with enable=${auto_enabled}, tag="网络切换测 DNS", timeout=120
+generic then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.28.1", {${rounds}, ${sample_set}, ${extra_public}, ${custom_1}, ${custom_2}}) with tag="立即测 DNS", timeout=120
+# 以下两条是插件脚本列表中的手动维护入口，使用 cron 类型以避免进入节点长按菜单。
+# 计划时间仅作占位：2 月 29 日 00:00，闰年最多触发一次预览，不会自动清空记录。
+cron "0 0 0 29 2 *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.28.1", "export") with tag="查看并导出 DNS 报告", timeout=10
+cron "0 0 0 29 2 *" then script("https://raw.githubusercontent.com/DavisDing/public_file/main/Loon/Script/DNSQuality/dns-quality.js?v=2026.12.28.1", "clear") with tag="清理 DNS 测速记录", timeout=10
